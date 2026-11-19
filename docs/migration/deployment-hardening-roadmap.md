@@ -1,7 +1,7 @@
 # Roadmap Усиления Release И Deployment
 
 - Статус: `Active`
-- Обновлено: `2026-11-09`
+- Обновлено: `2026-11-19`
 - Операторский контракт: [release-deploy.md](../deployment/release-deploy.md)
 - Производство релиза: [source-release.md](../deployment/source-release.md)
 - Offline transport: [offline-release.md](../deployment/offline-release.md)
@@ -29,7 +29,14 @@ application-only release switch без удаления persistent volumes.
 Открытые ограничения после H7:
 
 - полный production-like backup/restore rehearsal ещё не сохранён как recovery
-  evidence.
+  evidence;
+- offline `new-host-core` переносит application и PostgreSQL, но не экспортирует
+  OpenSearch image и не владеет Nominatim image/data lifecycle;
+- source-based offline bootstrap с raw GAR archive не автоматизирован: для
+  изолированного наполненного host поддержан full-data application PostgreSQL
+  backup;
+- transport archive имеет `integrity-only` assurance; publisher authentication
+  требует отдельного утверждённого signature/trust channel.
 
 ## Порядок Реализации
 

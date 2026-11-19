@@ -122,9 +122,12 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	test -f docs/deployment/offline-release.md
 	test -f docs/deployment/deploy-from-sources.md
 	test -f docs/deployment/deploy-with-backup.md
+	test -f docs/deployment/README.md
 	test -f docs/deployment/network-access.md
 	test -f docs/deployment/release-deploy.md
 	test -f docs/deployment/troubleshooting.md
+	test -f docs/README.md
+	test -f docs/reference/gar-import.md
 	test -f docs/migration/deployment-hardening-roadmap.md
 .PHONY: release-check
 

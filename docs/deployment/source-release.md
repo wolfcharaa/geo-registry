@@ -8,47 +8,33 @@ releases:
 - `romanfedorskij/message-bus-async-worker` — Packagist package.
 
 Историческая первая линия всех трёх проектов начиналась с `v0.1.0`. Последний
-синхронизированный application tag `v0.2.5` фиксирует
+подготовленный application tag `v0.3.0` фиксирует
 `message-bus-async v0.1.1` и `message-bus-async-worker v0.1.1` вместе с их
 source references и dist archives. Library tags и Packagist metadata всегда
 публикуются раньше зависящего от них application tag.
 
-## Release Gate Библиотек
+## Gate Опубликованных Зависимостей
 
-В каждом library repository:
+Выпуск библиотек не принадлежит application runbook. Их public API, RU/EN
+документация, tags, changelog и Packagist publication проверяются в
+соответствующих library repositories. Geo Registry потребляет только уже
+опубликованные версии и не использует sibling/path checkout как release input.
 
-```shell
-composer validate --strict
-composer analyse
-composer test
-git diff --check
-git status --short
-```
-
-Затем проверить обе языковые редакции документации, `CHANGELOG.md`, лицензию,
-package name и GitHub support URLs. В примере ниже `v0.1.2` означает новую,
-заранее выбранную и ещё не занятую версию; существующие tags не перемещаются.
-Annotated tag ставится только на clean `main`:
+Перед application tag проверьте, что `app/composer.lock` содержит ожидаемые
+Packagist versions, Git source OID и `dist.type=zip`, затем установите exact
+lock в project runtime:
 
 ```shell
-export LIBRARY_VERSION=v0.1.2
-
-test -z "$(git status --porcelain)"
-test "$(git branch --show-current)" = main
-if git show-ref --verify --quiet "refs/tags/${LIBRARY_VERSION}"; then
-  echo "Tag already exists: ${LIBRARY_VERSION}" >&2
-  exit 1
-fi
-
-git tag -a "${LIBRARY_VERSION}" -m "Release ${LIBRARY_VERSION}"
-git push origin main
-git push origin "${LIBRARY_VERSION}"
+make build
+make install
+docker/compose/dev.sh run --rm --no-deps app composer validate --strict
+make check
 ```
 
-После тега package регистрируется в Packagist. Release gate закрыт только после
-того, как официальный P2 endpoint возвращает `${LIBRARY_VERSION}`, dist archive
-и ожидаемый source reference. Прямые VCS/path repositories больше не являются
-installation path приложения.
+Отсутствующий dist archive, другой source OID или незапланированное изменение
+lock останавливает application release. Не исправляйте это публикацией library
+tag из Geo Registry workflow: сначала закройте library release в его
+repository, затем осознанно обновите lock отдельным reviewable change.
 
 ## Единый Tag-Контракт Приложения
 

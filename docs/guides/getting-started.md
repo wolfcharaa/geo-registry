@@ -16,13 +16,13 @@ PHP и Composer на host не нужны. Не запускайте development
 
 ## 1. Получить Приложение
 
-Последний синхронизированный release приложения — `v0.2.5`. Он подключает
+Последний подготовленный release приложения — `v0.3.0`. Он подключает
 опубликованные библиотеки через Packagist; соседние library checkout больше не
 требуются. Для воспроизводимого первого запуска используйте exact application
 tag, а не меняющийся `main`:
 
 ```shell
-git clone --branch v0.2.5 \
+git clone --branch v0.3.0 \
   https://github.com/wolfcharaa/geo-registry.git
 cd geo-registry
 ```
@@ -32,23 +32,11 @@ MessageBus-библиотек. `make install` использует эти exact 
 поэтому отдельный checkout библиотек не участвует ни в development runtime,
 ни в production build.
 
-В другом Composer-приложении та же release line устанавливается напрямую из
-Packagist:
-
-```shell
-composer require \
-  'romanfedorskij/message-bus-async:^0.1' \
-  'romanfedorskij/message-bus-async-worker:^0.1'
-```
-
-Metadata и доступные версии: [core package][packagist-core] и
-[worker package][packagist-worker]. Package family владеет MessageBus API,
-registry и worker lifecycle; создание databases, запуск services, import и
-deployment остаются ответственностью host-приложения и описаны в этом
-repository.
-
-[packagist-core]: https://packagist.org/packages/romanfedorskij/message-bus-async
-[packagist-worker]: https://packagist.org/packages/romanfedorskij/message-bus-async-worker
+Package family владеет MessageBus API, registry и worker lifecycle. Этот
+application guide не является инструкцией интеграции или выпуска библиотек:
+создание databases, запуск services, import и deployment остаются
+ответственностью Geo Registry, а reusable package contracts — документацией
+соответствующих packages.
 
 ## 2. Настроить Окружение
 
@@ -110,7 +98,7 @@ Nominatim database и OpenSearch index не наполняют друг друг
 - [Проверить HTTP API](../api/openapi.yaml).
 - [Настроить PostgreSQL](../postgresql-tuning.md).
 - [Подготовить production runtime](../deployment/production-compose.md).
-- [Развернуть tag и готовый PostgreSQL backup](../deployment/release-deploy.md).
+- [Выбрать production/offline сценарий](../deployment/README.md).
 
 Остановить development runtime без удаления volumes:
 

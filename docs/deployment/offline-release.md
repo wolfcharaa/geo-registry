@@ -236,7 +236,14 @@ cp /srv/releases/geo-registry/v1.0.0/source-linux-amd64.tar \
   docker/data/release/v1.0.0/
 cp /srv/releases/geo-registry/v1.0.0/source-manifest.txt \
   docker/data/release/v1.0.0/
+cp /srv/releases/geo-registry/v1.0.0/release-artifact.env \
+  docker/data/release/v1.0.0/
 ```
+
+`release-artifact.env` обязателен для текущего identity format 2. Он связывает
+checked-out tag и tracked Compose revision с exact image digest/ID. Legacy
+archive без этого файла устанавливается только своим versioned runbook; не
+создавайте artifact identity вручную из значений manifest.
 
 Если `source-manifest.txt` содержит `data_bundle=application-postgres`, сначала
 проверьте data archive без публикации backup-каталога:

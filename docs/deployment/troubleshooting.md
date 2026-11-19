@@ -215,7 +215,7 @@ recovery от частично записанного либо подменён�
 пример для release phase state:
 
 ```shell
-STATE_FILE='docker/data/release/v0.2.5/phase-manifest.txt'
+STATE_FILE='docker/data/release/<release-tag>/phase-manifest.txt'
 ls -ld -- "${STATE_FILE}"
 sed -n '1,160p' -- "${STATE_FILE}"
 git status --short
