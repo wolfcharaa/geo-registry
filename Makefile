@@ -465,6 +465,7 @@ doctor: ## Validate the resolved Compose configuration
 	$(INTEGRATION_COMPOSE) config --quiet
 	COMPOSE_ENV_FILE=config/prod.secrets.env.example \
 		RELEASE_ENV_FILE=docker/compose/prod/release.env \
+		RELEASE_SOURCE_IDENTITY_ONLY=1 \
 		$(PRODUCTION_COMPOSE) config --quiet
 	docker compose --env-file config/prod.secrets.env.example config --quiet
 	docker compose --env-file config/prod.secrets.env.example \

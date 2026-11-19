@@ -85,6 +85,15 @@ done
 [ "${expect_profile_value}" = 0 ] || fail "--profile requires a value"
 [ -n "${command_name}" ] || fail "unsupported or missing Docker Compose command"
 
+source_identity_only=${RELEASE_SOURCE_IDENTITY_ONLY:-0}
+case "${source_identity_only}" in
+    0|1) ;;
+    *) fail "RELEASE_SOURCE_IDENTITY_ONLY must be 0 or 1" ;;
+esac
+if [ "${source_identity_only}" = 1 ] && [ "${command_name}" != config ]; then
+    fail "RELEASE_SOURCE_IDENTITY_ONLY is allowed only for read-only config validation"
+fi
+
 case "${command_name}" in
     build|publish|push|watch)
         fail "production build, publication and watch are not available through the deployment wrapper"
@@ -113,7 +122,9 @@ release_version=$(environment_value RELEASE_VERSION "${release_env_file}" || tru
 if [ -z "${image_digest}" ]; then
     artifact_env_file=$(resolve_path \
         "${RELEASE_ARTIFACT_ENV_FILE:-docker/data/release/${release_version}/release-artifact.env}")
-    if [ -f "${artifact_env_file}" ]; then
+    if [ "${source_identity_only}" = 1 ]; then
+        :
+    elif [ -f "${artifact_env_file}" ]; then
         artifact_version=$(environment_value RELEASE_VERSION "${artifact_env_file}" || true)
         artifact_prefix=$(environment_value DOCKER_IMAGE_PREFIX "${artifact_env_file}" || true)
         artifact_tag=$(environment_value APP_IMAGE_TAG "${artifact_env_file}" || true)

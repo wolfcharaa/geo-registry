@@ -43,7 +43,9 @@ run_prod() {
     FAKE_DOCKER_CONTEXT="${TEST_DOCKER_CONTEXT-production}" \
     FAKE_DOCKER_CONTEXT_ENDPOINT=ssh://deploy@example.test \
     COMPOSE_ENV_FILE="${temporary_root}/prod.secrets.env" \
-    RELEASE_ENV_FILE="${temporary_root}/release.env" \
+    RELEASE_ENV_FILE="${TEST_RELEASE_ENV_FILE-${temporary_root}/release.env}" \
+    RELEASE_ARTIFACT_ENV_FILE="${TEST_ARTIFACT_ENV_FILE-}" \
+    RELEASE_SOURCE_IDENTITY_ONLY="${TEST_SOURCE_IDENTITY_ONLY-0}" \
     PRODUCTION_COMPOSE_MODEL="${temporary_root}/compose.yaml" \
     DEPLOY_TARGET="${TEST_DEPLOY_TARGET-}" \
     DEPLOY_EXPECTED_DOCKER_CONTEXT="${TEST_EXPECTED_CONTEXT-}" \
@@ -58,6 +60,47 @@ run_prod() {
 run_prod config --quiet
 grep -Fq 'compose --env-file' "${log_file}"
 grep -Fq ' config --quiet' "${log_file}"
+
+cat >"${temporary_root}/prepared-release.env" <<EOF
+RELEASE_IDENTITY_FORMAT=2
+DOCKER_IMAGE_PREFIX=ghcr.io/wolfcharaa/geo-registry
+APP_IMAGE_TAG=v0.2.5-linux-amd64
+RELEASE_VERSION=v0.2.5
+RELEASE_PLATFORM=linux/amd64
+COMPOSE_PROJECT_NAME=geo-registry
+EOF
+cat >"${temporary_root}/stale-artifact.env" <<EOF
+RELEASE_ARTIFACT_FORMAT=1
+DOCKER_IMAGE_PREFIX=ghcr.io/wolfcharaa/geo-registry
+APP_IMAGE_TAG=v9.9.9-linux-amd64
+APP_IMAGE_DIGEST=sha256:${digest}
+RELEASE_VERSION=v9.9.9
+EOF
+
+if stale_output=$(TEST_RELEASE_ENV_FILE="${temporary_root}/prepared-release.env" \
+    TEST_ARTIFACT_ENV_FILE="${temporary_root}/stale-artifact.env" \
+    run_prod config --quiet 2>&1); then
+    echo 'Production target test failed: stale artifact identity was accepted implicitly.' >&2
+    exit 1
+fi
+printf '%s\n' "${stale_output}" \
+    | grep -Fq 'release artifact version does not match prepared source'
+
+: >"${log_file}"
+TEST_RELEASE_ENV_FILE="${temporary_root}/prepared-release.env" \
+TEST_ARTIFACT_ENV_FILE="${temporary_root}/stale-artifact.env" \
+TEST_SOURCE_IDENTITY_ONLY=1 \
+    run_prod config --quiet
+grep -Fq ' config --quiet' "${log_file}"
+
+if source_mutation_output=$(TEST_RELEASE_ENV_FILE="${temporary_root}/prepared-release.env" \
+    TEST_ARTIFACT_ENV_FILE="${temporary_root}/stale-artifact.env" \
+    TEST_SOURCE_IDENTITY_ONLY=1 run_prod up --detach app 2>&1); then
+    echo 'Production target test failed: source-only identity allowed a mutation.' >&2
+    exit 1
+fi
+printf '%s\n' "${source_mutation_output}" \
+    | grep -Fq 'RELEASE_SOURCE_IDENTITY_ONLY is allowed only for read-only config validation'
 
 : >"${log_file}"
 if missing_output=$(run_prod up --detach app 2>&1); then
