@@ -19,11 +19,16 @@ checksum_path=${OFFLINE_CHECKSUM_PATH:-${archive_path}.sha256}
 install_root=${RELEASE_INSTALL_ROOT:-}
 dry_run=${OFFLINE_INSTALL_DRY_RUN:-0}
 reserve_gb=${RELEASE_INSTALL_RESERVE_GB:-1}
+require_signature=${OFFLINE_REQUIRE_SIGNATURE:-0}
 case "${dry_run}" in
     0|1) ;;
     *) release_fail "OFFLINE_INSTALL_DRY_RUN must be 0 or 1" ;;
 esac
 release_validate_size "${reserve_gb}"
+case "${require_signature}" in
+    0|1) ;;
+    *) release_fail "OFFLINE_REQUIRE_SIGNATURE must be 0 or 1" ;;
+esac
 case "${archive_path}" in
     /*) ;;
     *) release_fail "OFFLINE_ARCHIVE_PATH must be an absolute path" ;;
@@ -43,6 +48,45 @@ release_require_file "${checksum_path}"
     || release_fail "RELEASE_INSTALL_ROOT is not a directory: ${install_root}"
 [ -w "${install_root}" ] \
     || release_fail "RELEASE_INSTALL_ROOT is not writable: ${install_root}"
+
+signature_path=${OFFLINE_SIGNATURE_PATH:-}
+allowed_signers_path=${OFFLINE_ALLOWED_SIGNERS_PATH:-}
+signer_identity=${OFFLINE_SIGNER_IDENTITY:-}
+signature_requested=0
+if [ "${require_signature}" = 1 ] \
+    || [ -n "${signature_path}" ] \
+    || [ -n "${allowed_signers_path}" ] \
+    || [ -n "${signer_identity}" ]; then
+    signature_requested=1
+fi
+if [ "${signature_requested}" = 0 ] && [ -e "${checksum_path}.sig" ]; then
+    release_fail "offline signature sidecar is present but trust parameters are not configured"
+fi
+transport_assurance=integrity-only
+if [ "${signature_requested}" = 1 ]; then
+    [ -n "${signature_path}" ] || signature_path="${checksum_path}.sig"
+    case "${signature_path}" in
+        /*) ;;
+        *) release_fail "OFFLINE_SIGNATURE_PATH must be an absolute path" ;;
+    esac
+    case "${allowed_signers_path}" in
+        /*) ;;
+        *) release_fail "OFFLINE_ALLOWED_SIGNERS_PATH must be an absolute path" ;;
+    esac
+    case "${signer_identity}" in
+        ''|*[!0-9A-Za-z._@+-]*)
+            release_fail "OFFLINE_SIGNER_IDENTITY must use a safe non-empty principal"
+            ;;
+    esac
+    release_require_file "${signature_path}"
+    release_require_file "${allowed_signers_path}"
+    release_require_command ssh-keygen
+    ssh-keygen -Y verify -f "${allowed_signers_path}" \
+        -I "${signer_identity}" -n geo-registry-offline-release \
+        -s "${signature_path}" < "${checksum_path}" >/dev/null 2>&1 \
+        || release_fail "offline checksum publisher signature verification failed"
+    transport_assurance=publisher-authenticated
+fi
 
 [ "$(wc -l < "${checksum_path}" | tr -d '[:space:]')" = 1 ] \
     || release_fail "offline checksum sidecar must contain exactly one line"
@@ -264,7 +308,7 @@ done
 if [ "${dry_run}" = 1 ]; then
     echo "Offline release verified; dry-run publishes no release directory."
     echo "Release: ${release_version} (${offline_scope}, ${platform})"
-    echo "Required assurance: integrity-only"
+    echo "Transport assurance: ${transport_assurance}"
     exit 0
 fi
 
@@ -276,4 +320,4 @@ staging_directory=
 
 echo "Offline release installed: ${final_directory}"
 echo "Release: ${release_version} (${offline_scope}, ${platform})"
-echo "Assurance: integrity-only"
+echo "Transport assurance: ${transport_assurance}"

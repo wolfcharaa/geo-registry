@@ -249,6 +249,9 @@ Deployable production release требует prepared application tag, соот�
 `docker/compose/prod/release.env` доказывает source intent, но сам по себе не
 является artifact evidence. Connected gate проверяет registry digest, а
 offline gate связывает tag и artifact identity с SHA-256 archive.
+Detached OpenSSH signature checksum sidecar дополнительно связывает transport с
+утверждённым publisher key, если target заранее provisioned отдельным
+`allowed_signers`; без этого assurance остаётся `integrity-only`.
 Сборка transport описана в
 [offline release](offline-release.md), а новый target — в
 [сквозном руководстве развёртывания](release-deploy.md). Нельзя записывать

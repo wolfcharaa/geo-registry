@@ -19,3 +19,4 @@
 /release-geo-registry-*.bundle
 /release-geo-registry-*-offline.tar
 /release-geo-registry-*-offline.tar.sha256
+/release-geo-registry-*-offline.tar.sha256.sig

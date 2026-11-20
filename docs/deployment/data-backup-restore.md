@@ -254,14 +254,17 @@ Source и rehearsal target обязаны различаться; off-host copy 
 нечувствительным evidence label, а не URL с credentials:
 
 ```shell
+mkdir -p /srv/recovery-evidence
+export RECOVERY_PLAN_FILE=/srv/recovery-evidence/moscow-rehearsal-plan.env
 make recovery-rehearsal-plan \
   DEPLOY_TARGET=moscow-recovery-rehearsal \
   DEPLOY_EXPECTED_DOCKER_CONTEXT=production-rehearsal \
   RECOVERY_SOURCE_TARGET=moscow-primary \
-  DEPLOY_BACKUP_DIR=/srv/backups/application-postgres-<UTC> \
-  RECOVERY_OFF_HOST_COPY_REFERENCE=vault-copy-<UTC> \
+  DEPLOY_BACKUP_DIR='/srv/backups/application-postgres-<UTC>' \
+  RECOVERY_OFF_HOST_COPY_REFERENCE='vault-copy-<UTC>' \
   RECOVERY_NOMINATIM_STRATEGY=rebuild \
-  RECOVERY_OBSERVATION_SECONDS=600
+  RECOVERY_OBSERVATION_SECONDS=600 \
+  > "${RECOVERY_PLAN_FILE}"
 ```
 
 План проверяет release/config/image identity, backup bytes/SHA-256, отсутствие
@@ -271,6 +274,38 @@ deferred gate самого restore. Вывод определяет RPO как �
 `backup_created_at` до rehearsal cutover, а RTO — от начала restore до успешного
 bounded smoke. Команда ничего не загружает, не запускает, не восстанавливает и
 не создаёт rehearsal evidence; mutating rehearsal требует отдельного разрешения.
+
+После отдельно разрешённой репетиции и ручной проверки её logs/artifacts
+запишите только фактически пройденные gates. Recorder не выполняет restore,
+migrations, smoke или cleanup и не превращает `failed` в success:
+
+```shell
+make recovery-rehearsal-record \
+  RECOVERY_PLAN_FILE="${RECOVERY_PLAN_FILE}" \
+  RECOVERY_RECORD_CONFIRM=record:moscow-recovery-rehearsal \
+  RECOVERY_OFF_HOST_COPY_STATUS=verified \
+  RECOVERY_BACKUP_STATUS=verified \
+  RECOVERY_RESTORE_STATUS=passed \
+  RECOVERY_MIGRATION_STATUS=passed \
+  RECOVERY_GAR_STATUS=passed \
+  RECOVERY_OPENSEARCH_STATUS=passed \
+  RECOVERY_ADDRESS_SMOKE_STATUS=passed \
+  RECOVERY_NOMINATIM_STATUS=rebuilt \
+  RECOVERY_OBSERVATION_STATUS=passed \
+  RECOVERY_RESTORE_STARTED_AT='<YYYY-MM-DDTHH:MM:SSZ>' \
+  RECOVERY_SMOKE_PASSED_AT='<YYYY-MM-DDTHH:MM:SSZ>' \
+  RECOVERY_REHEARSAL_CUTOVER_AT='<YYYY-MM-DDTHH:MM:SSZ>' \
+  RECOVERY_RETENTION_DECISION='retain-until-<YYYY-MM-DD>' \
+  RECOVERY_EXECUTION_EVIDENCE_REFERENCE='rehearsal-run-<UTC>'
+```
+
+Команда повторно хеширует backup и связывает plan с exact
+release/backup/off-host/Nominatim strategy и отдельным non-secret label каталога
+logs/artifacts. Она требует все gates и observation, вычисляет RPO/RTO из UTC
+timestamps и атомарно сохраняет mode `0600` evidence в указанном планом
+`recovery-rehearsals/`. Для стратегии `restore` ожидается
+`RECOVERY_NOMINATIM_STATUS=restored`; произвольный каталог evidence или
+несовпадающий result отклоняются.
 
 Tooling и read-only capacity preflight сами по себе не закрывают gate. До
 первого production switch нужны сохранённые evidence:

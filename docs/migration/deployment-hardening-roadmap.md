@@ -38,8 +38,9 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 - offline transport не владеет Nominatim image/data lifecycle; точная текущая
   граница зафиксирована в
   [Nominatim lifecycle](../deployment/nominatim-lifecycle.md);
-- transport archive имеет `integrity-only` assurance; publisher authentication
-  требует отдельного утверждённого signature/trust channel.
+- detached OpenSSH signature verification реализована, но production assurance
+  остаётся `integrity-only`, пока не утверждены owner/private-key custody,
+  rotation/revocation, signer principal и независимый target trust provisioning.
 
 ## Порядок Реализации
 
@@ -222,6 +223,8 @@ recovery branch, но сам не выполняет rollback, restore или se
 - [x] Проверять count/reference/digest/ID/platform каждого image после load.
 - [x] Переносить versioned bootstrap installer и fail-closed устанавливать
   transport через private staging directory без заранее полученного checkout.
+- [x] Поддержать detached OpenSSH signature checksum sidecar и fail-closed
+  verification через provisioned отдельно `allowed_signers`/principal.
 - [x] Зафиксировать, что checksum обеспечивает integrity только относительно
   доверенно полученного значения и не является publisher authentication.
 
@@ -241,8 +244,10 @@ digest, local image ID и platform. Target либо повторно испол�
 завершается fail-closed. `new-host-opensearch` дополнительно связывает третий
 exact image из optional profile, но не переносит индекс: projection
 перестраивается из PostgreSQL. Nominatim остаётся отдельным data lifecycle.
-Transport сохраняет `assurance=integrity-only`: соседний checksum не объявляется
-аутентификацией издателя.
+Transport manifest сохраняет `assurance=integrity-only`: соседний checksum не
+объявляется аутентификацией издателя. Отдельная OpenSSH signature может повысить
+transport verification до `publisher-authenticated`, но только относительно
+заранее provisioned trust anchor; policy владения ключами остаётся внешним gate.
 
 ## H5 — Bounded Verification
 
@@ -279,6 +284,8 @@ Contract test подтверждает success, HTTP timeout и invalid business
   совпавшие source/target labels и попытку молча пропустить Nominatim.
 - [x] Contract test-ом доказать read-only поведение и отсутствие secret values
   в выводе.
+- [x] Добавить отдельный recorder, который после внешнего запуска требует все
+  recovery gates/timestamps, вычисляет RPO/RTO и атомарно сохраняет evidence.
 
 `make recovery-rehearsal-plan` переиспользует `deploy-plan` в режиме
 `restore/core`, повторно проверяет backup bytes/SHA-256 и читает target database
@@ -287,6 +294,14 @@ gate и повторно проверяется самим restore entrypoint. �
 не поднимает containers и не разрешает rehearsal: он формирует проверяемый
 контракт для отдельного авторизованного запуска. Off-host reference является
 не secret label утверждённой копии, но не подменяет её фактическую проверку.
+
+`make recovery-rehearsal-record` не выполняет Docker или data mutations. Он
+принимает сохранённый ready-plan только с явным target confirmation, требует
+verified backup/off-host copy, passed restore/migration/GAR/OpenSearch/smoke и
+совпадающий Nominatim result, повторно хеширует backup, требует reference на
+execution logs/artifacts, проверяет порядок UTC timestamps, вычисляет RPO/RTO и
+публикует mode `0600` evidence в plan-bound target directory. Это
+закрывает формат результата, но не доказывает, что внешняя репетиция уже была.
 
 ### H6.2 — External Production-like Rehearsal
 

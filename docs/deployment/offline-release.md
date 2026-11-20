@@ -56,11 +56,15 @@ Transport archive и отдельный checksum-файл включают scope
 `release-geo-registry-vX.Y.Z-app-update-offline.tar` либо
 `release-geo-registry-vX.Y.Z-new-host-core-offline.tar` либо
 `release-geo-registry-vX.Y.Z-new-host-opensearch-offline.tar` и соответствующий
-`.sha256`. Checksum не вкладывается внутрь
-проверяемого tar и передаётся по согласованному доверенному каналу вместе с
-ним. Без подписи или другого identity binding это `integrity-only`: checksum
-сам по себе не подтверждает издателя, если атакующий может заменить и archive,
-и checksum.
+`.sha256`. Для publisher-authenticated transport рядом создаётся detached
+`.sha256.sig`: OpenSSH signature с namespace `geo-registry-offline-release`
+защищает точное содержимое checksum sidecar. Checksum и signature не
+вкладываются внутрь проверяемого tar.
+
+Без signature это `integrity-only`: checksum сам по себе не подтверждает
+издателя, если атакующий может заменить и archive, и checksum. Signature
+подтверждает издателя только когда target получил `allowed_signers` и ожидаемый
+principal заранее, отдельно от transport media.
 
 Backup-data вариант содержит дополнительный файл:
 
@@ -279,16 +283,46 @@ tar -tf release-geo-registry-v1.0.0-app-update-offline.tar
 sha256sum --check release-geo-registry-v1.0.0-app-update-offline.tar.sha256
 ```
 
+Если для environment утверждён release signing principal, подпишите уже
+проверенный checksum. Private key хранится вне Git checkout и release media:
+
+```shell
+export OFFLINE_ARCHIVE_PATH="$PWD/release-geo-registry-v1.0.0-app-update-offline.tar"
+make sign-offline-release \
+  OFFLINE_CHECKSUM_PATH="${OFFLINE_ARCHIVE_PATH}.sha256" \
+  OFFLINE_SIGNING_KEY=/srv/release-keys/geo-registry-offline-ed25519 \
+  OFFLINE_SIGNER_IDENTITY=geo-registry-release
+```
+
+Команда повторно хеширует archive, атомарно создаёт
+`${OFFLINE_ARCHIVE_PATH}.sha256.sig`, проверяет созданную signature и не
+перезаписывает существующую. Репозиторий не создаёт и не хранит private key:
+владелец ключа, rotation/revocation и provision trust-файла утверждаются
+инфраструктурной политикой.
+
 ## Установка С Носителя
 
-Перенесите `.tar` и `.tar.sha256` в один каталог. Сначала проверьте внешний
-checksum, затем извлеките только versioned installer и его библиотеки во
-временный каталог. До этой проверки не распаковывайте весь transport:
+Перенесите `.tar`, `.tar.sha256` и, для signed path, `.tar.sha256.sig` в один
+каталог. `allowed_signers` должен уже находиться на target и не должен
+устанавливаться с этого же носителя. Его строка связывает утверждённый principal
+с public key, например `geo-registry-release ssh-ed25519 AAAA...`.
+
+До извлечения и запуска versioned installer проверьте signature, затем внешний
+checksum:
 
 ```shell
 cd /media/geo-registry
 export OFFLINE_ARCHIVE_PATH="$PWD/release-geo-registry-v1.0.0-app-update-offline.tar"
 export OFFLINE_CHECKSUM_PATH="${OFFLINE_ARCHIVE_PATH}.sha256"
+export OFFLINE_SIGNATURE_PATH="${OFFLINE_CHECKSUM_PATH}.sig"
+export OFFLINE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-allowed-signers
+export OFFLINE_SIGNER_IDENTITY=geo-registry-release
+
+ssh-keygen -Y verify \
+  -f "${OFFLINE_ALLOWED_SIGNERS_PATH}" \
+  -I "${OFFLINE_SIGNER_IDENTITY}" \
+  -n geo-registry-offline-release \
+  -s "${OFFLINE_SIGNATURE_PATH}" < "${OFFLINE_CHECKSUM_PATH}"
 sha256sum --check "${OFFLINE_CHECKSUM_PATH}"
 
 export OFFLINE_BOOTSTRAP_DIR
@@ -309,6 +343,10 @@ Git bundle/tag и свободное место, но не публикует re
 mkdir -p /srv/releases/geo-registry
 OFFLINE_ARCHIVE_PATH="${OFFLINE_ARCHIVE_PATH}" \
 OFFLINE_CHECKSUM_PATH="${OFFLINE_CHECKSUM_PATH}" \
+OFFLINE_SIGNATURE_PATH="${OFFLINE_SIGNATURE_PATH}" \
+OFFLINE_ALLOWED_SIGNERS_PATH="${OFFLINE_ALLOWED_SIGNERS_PATH}" \
+OFFLINE_SIGNER_IDENTITY="${OFFLINE_SIGNER_IDENTITY}" \
+OFFLINE_REQUIRE_SIGNATURE=1 \
 RELEASE_INSTALL_ROOT=/srv/releases/geo-registry \
 RELEASE_INSTALL_RESERVE_GB=1 \
 OFFLINE_INSTALL_DRY_RUN=1 \
@@ -323,6 +361,10 @@ OFFLINE_INSTALL_DRY_RUN=1 \
 ```shell
 OFFLINE_ARCHIVE_PATH="${OFFLINE_ARCHIVE_PATH}" \
 OFFLINE_CHECKSUM_PATH="${OFFLINE_CHECKSUM_PATH}" \
+OFFLINE_SIGNATURE_PATH="${OFFLINE_SIGNATURE_PATH}" \
+OFFLINE_ALLOWED_SIGNERS_PATH="${OFFLINE_ALLOWED_SIGNERS_PATH}" \
+OFFLINE_SIGNER_IDENTITY="${OFFLINE_SIGNER_IDENTITY}" \
+OFFLINE_REQUIRE_SIGNATURE=1 \
 RELEASE_INSTALL_ROOT=/srv/releases/geo-registry \
 RELEASE_INSTALL_RESERVE_GB=1 \
   "${OFFLINE_BOOTSTRAP_DIR}/INSTALL.sh"
@@ -330,8 +372,10 @@ RELEASE_INSTALL_RESERVE_GB=1 \
 
 В уже полученном checkout эквивалентные entrypoints —
 `make verify-offline-release` и `make install-offline-release` с теми же
-переменными. Внешний SHA-256 обеспечивает только `integrity-only`: sidecar
-нужно получить по согласованному доверенному каналу.
+переменными. При успешной signature verification installer печатает
+`Transport assurance: publisher-authenticated`. Unsigned media поддерживается
+только при осознанном отсутствии `OFFLINE_REQUIRE_SIGNATURE=1` и остаётся
+`integrity-only`.
 
 Создать новый checkout из bundle можно без заранее клонированного repository:
 

@@ -115,6 +115,7 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	docker/release/tests/release-output-state-test.sh
 	docker/release/tests/release-plan-test.sh
 	docker/release/tests/recovery-rehearsal-plan-test.sh
+	docker/release/tests/recovery-rehearsal-record-test.sh
 	docker/release/tests/release-source-preparation-test.sh
 	docker/release/tests/init-deployment-test.sh
 	docker/release/tests/offline-gar-source-test.sh
@@ -154,9 +155,20 @@ release-offline: release-payload ## Assemble the selected scoped offline transpo
 		docker/release/build-offline-archive.sh
 .PHONY: release-offline
 
+sign-offline-release: guard-user ## Create a detached SSH signature for one verified offline checksum sidecar
+	OFFLINE_CHECKSUM_PATH="$(OFFLINE_CHECKSUM_PATH)" \
+		OFFLINE_SIGNING_KEY="$(OFFLINE_SIGNING_KEY)" \
+		OFFLINE_SIGNER_IDENTITY="$(OFFLINE_SIGNER_IDENTITY)" \
+		docker/release/sign-offline-release.sh
+.PHONY: sign-offline-release
+
 verify-offline-release: guard-user ## Verify an offline transport archive without publishing its release directory
 	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \
 		OFFLINE_CHECKSUM_PATH="$(OFFLINE_CHECKSUM_PATH)" \
+		OFFLINE_SIGNATURE_PATH="$(OFFLINE_SIGNATURE_PATH)" \
+		OFFLINE_ALLOWED_SIGNERS_PATH="$(OFFLINE_ALLOWED_SIGNERS_PATH)" \
+		OFFLINE_SIGNER_IDENTITY="$(OFFLINE_SIGNER_IDENTITY)" \
+		OFFLINE_REQUIRE_SIGNATURE="$(OFFLINE_REQUIRE_SIGNATURE)" \
 		RELEASE_INSTALL_ROOT="$(RELEASE_INSTALL_ROOT)" \
 		RELEASE_INSTALL_RESERVE_GB="$(RELEASE_INSTALL_RESERVE_GB)" \
 		OFFLINE_INSTALL_DRY_RUN=1 docker/release/install-offline-release.sh
@@ -165,6 +177,10 @@ verify-offline-release: guard-user ## Verify an offline transport archive withou
 install-offline-release: guard-user ## Verify and atomically publish one versioned offline release directory
 	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \
 		OFFLINE_CHECKSUM_PATH="$(OFFLINE_CHECKSUM_PATH)" \
+		OFFLINE_SIGNATURE_PATH="$(OFFLINE_SIGNATURE_PATH)" \
+		OFFLINE_ALLOWED_SIGNERS_PATH="$(OFFLINE_ALLOWED_SIGNERS_PATH)" \
+		OFFLINE_SIGNER_IDENTITY="$(OFFLINE_SIGNER_IDENTITY)" \
+		OFFLINE_REQUIRE_SIGNATURE="$(OFFLINE_REQUIRE_SIGNATURE)" \
 		RELEASE_INSTALL_ROOT="$(RELEASE_INSTALL_ROOT)" \
 		RELEASE_INSTALL_RESERVE_GB="$(RELEASE_INSTALL_RESERVE_GB)" \
 		docker/release/install-offline-release.sh
@@ -217,6 +233,27 @@ recovery-rehearsal-plan: guard-user ## Validate an isolated recovery rehearsal c
 		RECOVERY_OBSERVATION_SECONDS="$(RECOVERY_OBSERVATION_SECONDS)" \
 		docker/release/recovery-rehearsal-plan.sh
 .PHONY: recovery-rehearsal-plan
+
+recovery-rehearsal-record: guard-user ## Validate completed recovery gates and atomically record measured RPO/RTO evidence
+	DEPLOY_STATE_ROOT="$(DEPLOY_STATE_ROOT)" \
+		RECOVERY_PLAN_FILE="$(RECOVERY_PLAN_FILE)" \
+		RECOVERY_RECORD_CONFIRM="$(RECOVERY_RECORD_CONFIRM)" \
+		RECOVERY_OFF_HOST_COPY_STATUS="$(RECOVERY_OFF_HOST_COPY_STATUS)" \
+		RECOVERY_BACKUP_STATUS="$(RECOVERY_BACKUP_STATUS)" \
+		RECOVERY_RESTORE_STATUS="$(RECOVERY_RESTORE_STATUS)" \
+		RECOVERY_MIGRATION_STATUS="$(RECOVERY_MIGRATION_STATUS)" \
+		RECOVERY_GAR_STATUS="$(RECOVERY_GAR_STATUS)" \
+		RECOVERY_OPENSEARCH_STATUS="$(RECOVERY_OPENSEARCH_STATUS)" \
+		RECOVERY_ADDRESS_SMOKE_STATUS="$(RECOVERY_ADDRESS_SMOKE_STATUS)" \
+		RECOVERY_NOMINATIM_STATUS="$(RECOVERY_NOMINATIM_STATUS)" \
+		RECOVERY_OBSERVATION_STATUS="$(RECOVERY_OBSERVATION_STATUS)" \
+		RECOVERY_RESTORE_STARTED_AT="$(RECOVERY_RESTORE_STARTED_AT)" \
+		RECOVERY_SMOKE_PASSED_AT="$(RECOVERY_SMOKE_PASSED_AT)" \
+		RECOVERY_REHEARSAL_CUTOVER_AT="$(RECOVERY_REHEARSAL_CUTOVER_AT)" \
+		RECOVERY_RETENTION_DECISION="$(RECOVERY_RETENTION_DECISION)" \
+		RECOVERY_EXECUTION_EVIDENCE_REFERENCE="$(RECOVERY_EXECUTION_EVIDENCE_REFERENCE)" \
+		docker/release/record-recovery-rehearsal.sh
+.PHONY: recovery-rehearsal-record
 
 deploy-image: guard-user ## Pull or load and verify the frozen application image automatically
 	COMPOSE_ENV_FILE="$(COMPOSE_ENV_FILE)" DOCKER_PLATFORM="$(DOCKER_PLATFORM)" \

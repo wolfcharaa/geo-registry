@@ -119,7 +119,7 @@ fail-closed. Эти файлы являются machine-owned: не редакт
 | Новый сервер с готовым PostgreSQL backup | [Отдельный линейный runbook](deploy-with-backup.md): `deploy-init` → `deploy-image` → `data-restore` → `deploy-start` |
 | Новый сервер с официальными источниками | [Отдельный линейный runbook](deploy-from-sources.md): `deploy-init` → `deploy-image` → `data-init` → import/rebuild → `deploy-start` |
 | Обновление уже managed Compose deployment | `deploy-image` → `deploy-update-preflight` → `deploy-update` |
-| Production-like recovery rehearsal | `recovery-rehearsal-plan` → отдельное разрешение restore/migrations/projection/smoke |
+| Production-like recovery rehearsal | `recovery-rehearsal-plan` → отдельное разрешение restore/migrations/projection/smoke → `recovery-rehearsal-record` |
 | Переход с `v0.2.1` или вручную восстановленной БД | сохранить старый контур → создать/проверить backup → восстановить его в новый managed volume → `deploy-start` |
 
 Не смешивайте эти пути. `data-restore` создаёт отсутствующую БД и отказывается

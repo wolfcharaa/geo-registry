@@ -97,7 +97,87 @@ dry_run_output=$(
         "${installer_path}"
 )
 printf '%s\n' "${dry_run_output}" | grep -Fq 'dry-run publishes no release directory'
+printf '%s\n' "${dry_run_output}" | grep -Fq 'Transport assurance: integrity-only'
 [ ! -e "${install_root}/v9.9.9" ]
+
+signing_key="${temporary_root}/offline-signing-key"
+allowed_signers_path="${temporary_root}/allowed-signers"
+signer_identity=geo-registry-release
+ssh-keygen -q -t ed25519 -N '' -C offline-release-test -f "${signing_key}"
+printf '%s %s\n' "${signer_identity}" "$(cat "${signing_key}.pub")" \
+    > "${allowed_signers_path}"
+sign_output=$(
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNING_KEY="${signing_key}" \
+    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+        "${project_root}/docker/release/sign-offline-release.sh"
+)
+signature_path="${checksum_path}.sig"
+printf '%s\n' "${sign_output}" | grep -Fq 'Offline checksum signature created:'
+[ -s "${signature_path}" ]
+if resign_output=$(
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNING_KEY="${signing_key}" \
+    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+        "${project_root}/docker/release/sign-offline-release.sh" 2>&1
+); then
+    echo 'Offline release install test failed: existing signature was overwritten.' >&2
+    exit 1
+fi
+printf '%s\n' "${resign_output}" | grep -Fq 'signature already exists'
+
+if signature_downgrade_output=$(
+    OFFLINE_ARCHIVE_PATH="${archive_path}" \
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    RELEASE_INSTALL_ROOT="${install_root}" \
+    RELEASE_INSTALL_RESERVE_GB=0 \
+    OFFLINE_INSTALL_DRY_RUN=1 \
+        "${installer_path}" 2>&1
+); then
+    echo 'Offline release install test failed: signed media was treated as unsigned.' >&2
+    exit 1
+fi
+printf '%s\n' "${signature_downgrade_output}" \
+    | grep -Fq 'signature sidecar is present but trust parameters are not configured'
+
+signed_dry_run_output=$(
+    OFFLINE_ARCHIVE_PATH="${archive_path}" \
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNATURE_PATH="${signature_path}" \
+    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
+    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_REQUIRE_SIGNATURE=1 \
+    RELEASE_INSTALL_ROOT="${install_root}" \
+    RELEASE_INSTALL_RESERVE_GB=0 \
+    OFFLINE_INSTALL_DRY_RUN=1 \
+        "${installer_path}"
+)
+printf '%s\n' "${signed_dry_run_output}" \
+    | grep -Fq 'Transport assurance: publisher-authenticated'
+
+wrong_signing_key="${temporary_root}/wrong-signing-key"
+wrong_allowed_signers="${temporary_root}/wrong-allowed-signers"
+ssh-keygen -q -t ed25519 -N '' -C wrong-offline-release-test \
+    -f "${wrong_signing_key}"
+printf '%s %s\n' "${signer_identity}" "$(cat "${wrong_signing_key}.pub")" \
+    > "${wrong_allowed_signers}"
+if wrong_signer_output=$(
+    OFFLINE_ARCHIVE_PATH="${archive_path}" \
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNATURE_PATH="${signature_path}" \
+    OFFLINE_ALLOWED_SIGNERS_PATH="${wrong_allowed_signers}" \
+    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_REQUIRE_SIGNATURE=1 \
+    RELEASE_INSTALL_ROOT="${install_root}" \
+    RELEASE_INSTALL_RESERVE_GB=0 \
+    OFFLINE_INSTALL_DRY_RUN=1 \
+        "${installer_path}" 2>&1
+); then
+    echo 'Offline release install test failed: untrusted signer was accepted.' >&2
+    exit 1
+fi
+printf '%s\n' "${wrong_signer_output}" \
+    | grep -Fq 'publisher signature verification failed'
 
 bad_checksum_path="${temporary_root}/bad.sha256"
 printf '%064d  %s\n' 0 "${archive_name}" > "${bad_checksum_path}"
@@ -139,11 +219,17 @@ printf '%s\n' "${unexpected_output}" | grep -Fq 'unexpected member list'
 install_output=$(
     OFFLINE_ARCHIVE_PATH="${archive_path}" \
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNATURE_PATH="${signature_path}" \
+    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
+    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_REQUIRE_SIGNATURE=1 \
     RELEASE_INSTALL_ROOT="${install_root}" \
     RELEASE_INSTALL_RESERVE_GB=0 \
         "${installer_path}"
 )
 printf '%s\n' "${install_output}" | grep -Fq 'Offline release installed:'
+printf '%s\n' "${install_output}" \
+    | grep -Fq 'Transport assurance: publisher-authenticated'
 cmp "${stage_directory}/source-manifest.txt" \
     "${install_root}/v9.9.9/source-manifest.txt"
 cmp "${stage_directory}/${bundle_name}" \
@@ -152,6 +238,10 @@ cmp "${stage_directory}/${bundle_name}" \
 if repeated_output=$(
     OFFLINE_ARCHIVE_PATH="${archive_path}" \
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNATURE_PATH="${signature_path}" \
+    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
+    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_REQUIRE_SIGNATURE=1 \
     RELEASE_INSTALL_ROOT="${install_root}" \
     RELEASE_INSTALL_RESERVE_GB=0 \
         "${installer_path}" 2>&1
