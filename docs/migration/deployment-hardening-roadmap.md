@@ -24,17 +24,20 @@ production mutation требует отдельного запуска на яв
 Уже реализованы exact application tag/digest, local runtime verification,
 production `--no-build --pull never`, атомарные offline archives, annotated-tag
 Git bundle, fail-closed restore в отсутствующую БД, migration/GAR gates и
-application-only release switch без удаления persistent volumes.
+application-only release switch без удаления persistent volumes. Versioned
+bootstrap installer проверяет внешний checksum, точный flat member list,
+manifest, Git tag и внутренние checksums до атомарной публикации release
+directory на чистом target. Source-based offline bootstrap переносит официальный
+GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и публикует
+его на target атомарно.
 
 Открытые ограничения после H7:
 
 - полный production-like backup/restore rehearsal ещё не сохранён как recovery
   evidence;
-- offline `new-host-core` переносит application и PostgreSQL, но не экспортирует
-  OpenSearch image и не владеет Nominatim image/data lifecycle;
-- source-based offline bootstrap с raw GAR archive не автоматизирован: для
-  изолированного наполненного host поддержан full-data application PostgreSQL
-  backup;
+- offline transport не владеет Nominatim image/data lifecycle; точная текущая
+  граница зафиксирована в
+  [Nominatim lifecycle](../deployment/nominatim-lifecycle.md);
 - transport archive имеет `integrity-only` assurance; publisher authentication
   требует отдельного утверждённого signature/trust channel.
 
@@ -210,11 +213,15 @@ recovery branch, но сам не выполняет rollback, restore или se
   optional application PostgreSQL backup, но без support images.
 - [x] Добавить `new-host-core` с exact application и PostgreSQL images,
   полученными из rendered production model.
+- [x] Добавить `new-host-opensearch` с третьим exact image из rendered
+  optional profile; индекс остаётся перестраиваемой проекцией.
 - [x] Заменить обязательный registry pull в offline init/restore на fail-closed
   проверку exact уже загруженного PostgreSQL image.
 - [x] Оставить OpenSearch отдельным optional scope, Nominatim — отдельным data
   lifecycle.
 - [x] Проверять count/reference/digest/ID/platform каждого image после load.
+- [x] Переносить versioned bootstrap installer и fail-closed устанавливать
+  transport через private staging directory без заранее полученного checkout.
 - [x] Зафиксировать, что checksum обеспечивает integrity только относительно
   доверенно полученного значения и не является publisher authentication.
 
@@ -230,10 +237,11 @@ PostgreSQL references из rendered production Compose без optional profiles,
 digest, local image ID и platform. Target либо повторно использует оба уже
 совпавших local objects, либо проверяет archive и после `docker load` снова
 сверяет обе identity. `data-init` и `data-restore` пропускают registry pull
-только для валидного `new-host-core`; отсутствие или mismatch PostgreSQL image
-завершается fail-closed. OpenSearch остаётся отдельным optional profile и
-перестраиваемой проекцией, Nominatim — отдельным data lifecycle. Transport
-сохраняет `assurance=integrity-only`: соседний checksum не объявляется
+только для валидного new-host scope; отсутствие или mismatch PostgreSQL image
+завершается fail-closed. `new-host-opensearch` дополнительно связывает третий
+exact image из optional profile, но не переносит индекс: projection
+перестраивается из PostgreSQL. Nominatim остаётся отдельным data lifecycle.
+Transport сохраняет `assurance=integrity-only`: соседний checksum не объявляется
 аутентификацией издателя.
 
 ## H5 — Bounded Verification

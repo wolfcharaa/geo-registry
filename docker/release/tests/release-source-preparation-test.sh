@@ -267,6 +267,8 @@ core_oid=$(awk -F= '$1 == "built_core_oid" {print $2}' "${artifact_dir}/phase-ma
 worker_oid=$(awk -F= '$1 == "built_worker_oid" {print $2}' "${artifact_dir}/phase-manifest.txt")
 postgres_image=ghcr.io/cargosense/postgis:17-3.6-alpine@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 postgres_image_id=sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+opensearch_image=opensearchproject/opensearch:3.9.0@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+opensearch_image_id=sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 PATH="${fake_bin}:${PATH}" \
 FAKE_DOCKER_STATE="${state_file}" \
 FAKE_DOCKER_LOG="${docker_log}" \
@@ -301,32 +303,51 @@ FAKE_DOCKER_WORKER_REVISION="${worker_oid}" \
 FAKE_DOCKER_POSTGRES_IMAGE_REFERENCE="${postgres_image}" \
 FAKE_DOCKER_POSTGRES_IMAGE_ID="${postgres_image_id}" \
 FAKE_DOCKER_POSTGRES_LOADED=1 \
+FAKE_DOCKER_OPENSEARCH_IMAGE_REFERENCE="${opensearch_image}" \
+FAKE_DOCKER_OPENSEARCH_IMAGE_ID="${opensearch_image_id}" \
+FAKE_DOCKER_OPENSEARCH_LOADED=1 \
 FAKE_DOCKER_COMPOSE_IMAGES="registry.example/geo-registry/app:v9.9.9-linux-amd64
 registry.example/geo-registry/app:v9.9.9-linux-amd64
 ${postgres_image}" \
+FAKE_DOCKER_COMPOSE_OPENSEARCH_IMAGES="registry.example/geo-registry/app:v9.9.9-linux-amd64
+${postgres_image}
+${opensearch_image}" \
 FAKE_GIT_LOG="${git_log}" \
 FAKE_GIT_TAG_EXISTS=1 \
 RELEASE_PROJECT_ROOT="${prepared_root}" \
 RELEASE_ENV_FILE="${prepared_root}/docker/compose/prod/release.env" \
 RELEASE_COMPOSE_FILE="${prepared_root}/docker/compose/prod/compose.yaml" \
 RELEASE_ARTIFACT_DIR="${artifact_dir}" \
-RELEASE_OFFLINE_SCOPE=new-host-core \
+RELEASE_OFFLINE_SCOPE=new-host-opensearch \
 DOCKER_PLATFORM=linux/amd64 \
     "${project_root}/docker/release/build-offline-payload.sh"
 grep -Fq 'config_revision=sha256:' "${artifact_dir}/source-manifest.txt"
 grep -Fq 'git_commit=1111111111111111111111111111111111111111' \
     "${artifact_dir}/source-manifest.txt"
-grep -Fq 'offline_scope=new-host-core' "${artifact_dir}/source-manifest.txt"
-grep -Fq 'image_count=2' "${artifact_dir}/source-manifest.txt"
+grep -Fq 'offline_scope=new-host-opensearch' "${artifact_dir}/source-manifest.txt"
+grep -Fq 'image_count=3' "${artifact_dir}/source-manifest.txt"
 grep -Fq 'image_2_role=postgres' "${artifact_dir}/source-manifest.txt"
 grep -Fq "image_2_reference=${postgres_image}" "${artifact_dir}/source-manifest.txt"
 grep -Fq "image_2_id=${postgres_image_id}" "${artifact_dir}/source-manifest.txt"
+grep -Fq 'image_3_role=opensearch' "${artifact_dir}/source-manifest.txt"
+grep -Fq "image_3_reference=${opensearch_image}" "${artifact_dir}/source-manifest.txt"
+grep -Fq "image_3_id=${opensearch_image_id}" "${artifact_dir}/source-manifest.txt"
 grep -Fq 'offline_payload_state=verified' "${artifact_dir}/phase-manifest.txt"
-grep -Fq 'offline_payload_scope=new-host-core' "${artifact_dir}/phase-manifest.txt"
+grep -Fq 'offline_payload_scope=new-host-opensearch' "${artifact_dir}/phase-manifest.txt"
 grep -Fq "save --output" "${docker_log}"
 grep -Fq "${postgres_image}" "${docker_log}"
+grep -Fq "${opensearch_image}" "${docker_log}"
 
 offline_archive="${temporary_root}/release-v9.9.9-offline.tar"
+gar_source_directory="${temporary_root}/gar-source"
+mkdir -p "${gar_source_directory}"
+printf '%s\n' '<OBJECT OBJECTID="1" />' > "${gar_source_directory}/AS_TEST.XML"
+(
+    cd "${gar_source_directory}"
+    zip -q gar-full.zip AS_TEST.XML
+)
+rm "${gar_source_directory}/AS_TEST.XML"
+gar_source_sha256=$(sha256sum "${gar_source_directory}/gar-full.zip" | awk '{print $1}')
 PATH="${fake_bin}:${PATH}" \
 FAKE_DOCKER_STATE="${state_file}" \
 FAKE_DOCKER_LOG="${docker_log}" \
@@ -337,12 +358,35 @@ RELEASE_ENV_FILE="${prepared_root}/docker/compose/prod/release.env" \
 RELEASE_COMPOSE_FILE="${prepared_root}/docker/compose/prod/compose.yaml" \
 RELEASE_ARTIFACT_DIR="${artifact_dir}" \
 OFFLINE_ARCHIVE_PATH="${offline_archive}" \
-RELEASE_OFFLINE_SCOPE=new-host-core \
+RELEASE_OFFLINE_SCOPE=new-host-opensearch \
+RELEASE_INCLUDE_GAR_SOURCE=1 \
+RELEASE_GAR_SOURCE_ARCHIVE="${gar_source_directory}/gar-full.zip" \
+RELEASE_GAR_SOURCE_SHA256="${gar_source_sha256}" \
+RELEASE_GAR_VERSION_ID=123 \
+RELEASE_GAR_RELEASE_DATE=2026-11-20 \
+RELEASE_GAR_SOURCE_URL=https://fias-file.nalog.ru/downloads/gar/full.zip \
+RELEASE_GAR_ACQUIRED_AT=2026-11-20T12:00:00Z \
+RELEASE_OFFLINE_RESERVE_GB=0 \
 DOCKER_PLATFORM=linux/amd64 \
     "${project_root}/docker/release/build-offline-archive.sh"
 tar -tf "${offline_archive}" | grep -Fxq 'release-artifact.env'
+tar -tf "${offline_archive}" | grep -Fxq 'INSTALL.sh'
+tar -tf "${offline_archive}" | grep -Fxq 'release-lib.sh'
+tar -tf "${offline_archive}" | grep -Fxq 'shell-runtime-lib.sh'
+tar -tf "${offline_archive}" | grep -Fxq 'release-state-lib.sh'
+tar -tf "${offline_archive}" | grep -Fxq 'gar-source-manifest.txt'
+tar -tf "${offline_archive}" | grep -Fxq 'gar-full.zip'
+grep -Fq 'gar_source_bundle=gar-full-xml' "${artifact_dir}/source-manifest.txt"
+grep -Fq "gar_source_archive_sha256=${gar_source_sha256}" \
+    "${artifact_dir}/source-manifest.txt"
 grep -Fq 'offline_export_state=verified' "${artifact_dir}/phase-manifest.txt"
-grep -Fq 'offline_export_scope=new-host-core' "${artifact_dir}/phase-manifest.txt"
+grep -Fq 'offline_export_scope=new-host-opensearch' "${artifact_dir}/phase-manifest.txt"
+grep -Fq 'offline_export_gar_source_bundle=gar-full-xml' \
+    "${artifact_dir}/phase-manifest.txt"
+grep -Fq 'offline_export_gar_source_version_id=123' \
+    "${artifact_dir}/phase-manifest.txt"
+grep -Fq 'offline_export_gar_source_release_date=2026-11-20' \
+    "${artifact_dir}/phase-manifest.txt"
 
 if grep -Eq ' (add|commit|tag|push)( |$)' "${git_log}"; then
     echo 'Release source preparation test failed: release production mutated Git history.' >&2

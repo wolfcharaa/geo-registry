@@ -20,8 +20,9 @@ use Throwable;
 )]
 final class ImportOsmAddressAliasesCommand extends Command
 {
+    /** @param \Closure(): OsmAddressAliasImporter $importerProvider */
     public function __construct(
-        private readonly OsmAddressAliasImporter $importer,
+        private readonly \Closure $importerProvider,
         private readonly string $defaultSource,
     ) {
         parent::__construct();
@@ -51,7 +52,7 @@ HELP);
             }
 
             $lastProgressAt = \microtime(true);
-            $result = $this->importer->import(
+            $result = ($this->importerProvider)()->import(
                 source: $source,
                 batchSize: self::integerOption($input, 'batch-size', 1000, 50000),
                 limit: self::nullableIntegerOption($input, 'limit'),

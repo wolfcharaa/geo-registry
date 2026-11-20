@@ -49,9 +49,10 @@ Nominatim владеет отдельной PostgreSQL database. Поддерж�
 передаётся вместе с manifest. Standalone dump, raw Docker volume и OpenSearch
 volume не считаются release data artifact.
 
-Обычный Git или offline code release не содержит datasets. Full-data offline
-release может явно включить application PostgreSQL backup, но не включает raw
-GAR XML, Nominatim database или OpenSearch index. Точная матрица находится в
+Обычный Git или code-only offline release не содержит datasets. Offline
+`new-host-*` может независимо включить application PostgreSQL backup и/или
+проверенный официальный raw GAR full XML ZIP с provenance manifest. Nominatim
+database и OpenSearch index не переносятся. Точная матрица находится в
 [deployment index](deployment/README.md#что-входит-в-artifact).
 
 ## Текущие Границы Поддержки
@@ -60,9 +61,10 @@ GAR XML, Nominatim database или OpenSearch index. Точная матрица
   поддержка другого кода в `--regions` не означает release-level verification.
 - Production и development используют полный GAR XML release. Delta-chain пока
   не хранит predecessor identity и не является поддерживаемым update path.
-- Offline `new-host-core` закрывает application + PostgreSQL. OpenSearch image
-  и Nominatim image/data требуют отдельного заранее подготовленного lifecycle;
-  без него optional integrations на изолированном host оставляют выключенными.
+- Offline `new-host-core` закрывает application + PostgreSQL, а
+  `new-host-opensearch` добавляет exact OpenSearch image. Сам индекс всё равно
+  перестраивается из `address_search`. Nominatim image/data требует отдельного
+  заранее подготовленного [lifecycle](deployment/nominatim-lifecycle.md).
 - Recovery tooling проверяет backup и shadow restore contract, но полный
   production-like rehearsal с сохранёнными RPO/RTO остаётся внешним gate из
   [deployment hardening roadmap](migration/deployment-hardening-roadmap.md).
@@ -77,6 +79,8 @@ GAR XML, Nominatim database или OpenSearch index. Точная матрица
   [Backup/restore](deployment/data-backup-restore.md);
 - offline release и перенос на носителе —
   [Offline release](deployment/offline-release.md);
+- optional production reverse geocoder —
+  [Nominatim lifecycle](deployment/nominatim-lifecycle.md);
 - симптомы и безопасный следующий шаг —
   [Deployment troubleshooting](deployment/troubleshooting.md);
 - architecture boundaries — [Architecture](architecture.md).

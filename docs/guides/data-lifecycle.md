@@ -29,9 +29,10 @@ Nominatim и OpenSearch подключаются только после баз�
 | OpenSearch | rebuild из `address_search` | отдельный optional volume | reindex, не restore canonical data |
 | Nominatim | OSM PBF и отдельная PostgreSQL database | отдельный lifecycle | отдельный backup/rebuild plan |
 
-Application PostgreSQL — source of truth. Git release не содержит datasets.
-Full-data offline release может по явному флагу включить application PostgreSQL
-backup, но raw GAR, Nominatim и OpenSearch в него не входят.
+Application PostgreSQL — source of truth. Git release и code-only offline
+release не содержат datasets. Offline `new-host-*` по независимым явным флагам
+может включить application PostgreSQL backup и/или официальный raw GAR full XML
+ZIP с provenance manifest. Nominatim data и OpenSearch index в него не входят.
 
 ## Выберите Execution Path
 
@@ -116,6 +117,21 @@ make data-gar-download \
 команда всё равно проверяет ZIP и печатает фактический SHA-256, который нужно
 сохранить. Checksum рядом с archive доказывает целостность только относительно
 доверенно полученного значения, а не identity издателя.
+
+На изолированном target сетевую загрузку заменяет source bundle из проверенного
+offline release. После host-side `extract-release-gar-source`, `deploy-image` и
+`data-init` выполните:
+
+```shell
+make data-gar-extract \
+  GAR_ARCHIVE=/data/gar/version-<version_id>/gar-full.zip \
+  GAR_SHA256='<archive_sha256 из gar-source-manifest.txt>'
+```
+
+Команда не принимает URL, проверяет перенесённый checksum, ZIP, безопасные member
+paths и наличие GAR XML, а затем атомарно публикует `/data/gar/full`. Полный
+producer/target порядок находится в
+[offline release](../deployment/offline-release.md).
 
 Для development допустима ручная граница:
 
@@ -291,8 +307,12 @@ NOMINATIM_REPLICATION_URL=
 NOMINATIM_UPDATE_MODE=none
 ```
 
-Nominatim database не заполняет GAR tables, не входит в production core
-offline scope и переносится отдельным backup/rebuild lifecycle.
+Nominatim database не заполняет GAR tables и не входит в production core
+offline scope. Production Compose не содержит Nominatim service: параметры выше
+относятся к development либо отдельно управляемому instance. Exact image/PBF,
+backup/rebuild, offline media и activation gates описаны в
+[Nominatim lifecycle](../deployment/nominatim-lifecycle.md). Пока они не
+реализованы инфраструктурой, оставляйте `NOMINATIM_ENABLED=0`.
 
 ## 10. Опционально Построить OpenSearch
 
@@ -351,7 +371,7 @@ make data-backup-preflight
 make data-backup
 ```
 
-Для физического переноса core project + data соберите full-data
+Для физического переноса уже наполненного core project соберите backup-data
 `new-host-core` offline archive:
 
 ```shell
@@ -361,6 +381,31 @@ make release-offline \
   RELEASE_DATA_BACKUP_DIR=/srv/backups/geo-registry/application-postgres-<identity> \
   DOCKER_PLATFORM=linux/amd64
 ```
+
+Если готового PostgreSQL backup нет и target должен выполнить fresh import без
+сети, включите вместо него raw source:
+
+```shell
+make release-offline \
+  RELEASE_OFFLINE_SCOPE=new-host-core \
+  RELEASE_INCLUDE_GAR_SOURCE=1 \
+  RELEASE_GAR_SOURCE_ARCHIVE=/srv/release-inputs/gar/gar-full.zip \
+  RELEASE_GAR_SOURCE_SHA256='<64 lowercase hex>' \
+  RELEASE_GAR_VERSION_ID='<version_id>' \
+  RELEASE_GAR_RELEASE_DATE='<YYYY-MM-DD>' \
+  RELEASE_GAR_SOURCE_URL='<full_xml_url>' \
+  RELEASE_GAR_ACQUIRED_AT='<YYYY-MM-DDTHH:MM:SSZ>' \
+  DOCKER_PLATFORM=linux/amd64
+```
+
+Оба флага разрешено объединить, но это два разных recovery inputs: backup
+восстанавливает готовую canonical database, а raw GAR запускает fresh
+`data-init`/import. Не восстанавливайте backup и не импортируйте GAR поверх него
+в одном bootstrap-сценарии.
+
+Если изолированному target нужен OpenSearch, замените scope на
+`new-host-opensearch`. Переносится только exact image; индекс после restore
+перестраивается из `address_search`.
 
 Команда выполняется на подготовленном release producer, а не на произвольном
 development checkout. Полный source/tag/image contract, media member list и

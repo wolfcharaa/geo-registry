@@ -21,9 +21,13 @@ use Throwable;
 )]
 final class ImportDataMosAddressRegistryCommand extends Command
 {
+    /**
+     * @param \Closure(): DataMosAddressRegistryImporter $importerProvider
+     * @param \Closure(): DataMosAddressRegistryEnricher $enricherProvider
+     */
     public function __construct(
-        private readonly DataMosAddressRegistryImporter $importer,
-        private readonly DataMosAddressRegistryEnricher $enricher,
+        private readonly \Closure $importerProvider,
+        private readonly \Closure $enricherProvider,
         private readonly string $defaultSource,
     ) {
         parent::__construct();
@@ -75,7 +79,7 @@ HELP);
             }
 
             $lastProgressAt = \microtime(true);
-            $result = $this->importer->import(
+            $result = ($this->importerProvider)()->import(
                 source: $source,
                 batchSize: self::integerOption($input, 'batch-size', 1, 50000),
                 pageSize: self::integerOption($input, 'page-size', 1, 10000),
@@ -116,7 +120,9 @@ HELP);
                 return self::SUCCESS;
             }
 
-            $enrichment = $this->enricher->enrich($input->getOption('no-insert-missing') !== true);
+            $enrichment = ($this->enricherProvider)()->enrich(
+                $input->getOption('no-insert-missing') !== true,
+            );
             $output->writeln(\sprintf(
                 'status=enriched updated=%d inserted=%d elapsed_ms=%d',
                 $enrichment->updatedSearchRows,

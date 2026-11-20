@@ -107,6 +107,9 @@ else
     expected_postgres_reference=
     expected_postgres_image_id=
     expected_postgres_platform=
+    expected_opensearch_reference=
+    expected_opensearch_image_id=
+    expected_opensearch_platform=
     case "${manifest_format}" in
         1)
             expected_image_id=$(release_manifest_value image_id "${manifest_path}" || true)
@@ -129,6 +132,7 @@ else
             case "${manifest_offline_scope}" in
                 app-update) expected_image_count=1 ;;
                 new-host-core) expected_image_count=2 ;;
+                new-host-opensearch) expected_image_count=3 ;;
             esac
             [ "$(release_manifest_value image_count "${manifest_path}" || true)" = "${expected_image_count}" ] \
                 || release_fail "manifest image count does not match offline scope"
@@ -143,28 +147,49 @@ else
                 [ "${manifest_application_platform}" = "${platform}" ] \
                     || release_fail "manifest application platform does not match target platform"
             fi
-            if [ "${manifest_offline_scope}" = new-host-core ]; then
+            if [ "${manifest_offline_scope}" != app-update ]; then
                 [ "$(release_manifest_value image_1_role "${manifest_path}" || true)" = application ] \
-                    || release_fail "new-host-core first image must own the application role"
+                    || release_fail "new-host scope first image must own the application role"
                 [ "$(release_manifest_value image_2_role "${manifest_path}" || true)" = postgres ] \
-                    || release_fail "new-host-core second image must own the postgres role"
+                    || release_fail "new-host scope second image must own the postgres role"
                 expected_postgres_reference=$(release_manifest_value \
                     image_2_reference "${manifest_path}" || true)
                 expected_postgres_digest=$(release_manifest_value \
                     image_2_digest "${manifest_path}" || true)
                 [ "${expected_postgres_reference}" = "${expected_postgres_digest}" ] \
-                    || release_fail "new-host-core PostgreSQL reference and digest must match"
+                    || release_fail "new-host scope PostgreSQL reference and digest must match"
                 rendered_postgres_reference=$(deployment_resolve_core_support_image \
                     "${identity_file}" "${secrets_file}")
                 [ "${expected_postgres_reference}" = "${rendered_postgres_reference}" ] \
-                    || release_fail "new-host-core PostgreSQL image does not match rendered Compose"
+                    || release_fail "new-host scope PostgreSQL image does not match rendered Compose"
                 expected_postgres_image_id=$(release_manifest_value \
                     image_2_id "${manifest_path}" || true)
                 expected_postgres_platform=$(release_manifest_value \
                     image_2_platform "${manifest_path}" || true)
                 release_validate_image_id "${expected_postgres_image_id}"
                 [ "${expected_postgres_platform}" = "${platform}" ] \
-                    || release_fail "new-host-core PostgreSQL platform does not match target platform"
+                    || release_fail "new-host scope PostgreSQL platform does not match target platform"
+            fi
+            if [ "${manifest_offline_scope}" = new-host-opensearch ]; then
+                [ "$(release_manifest_value image_3_role "${manifest_path}" || true)" = opensearch ] \
+                    || release_fail "new-host-opensearch third image must own the opensearch role"
+                expected_opensearch_reference=$(release_manifest_value \
+                    image_3_reference "${manifest_path}" || true)
+                expected_opensearch_digest=$(release_manifest_value \
+                    image_3_digest "${manifest_path}" || true)
+                [ "${expected_opensearch_reference}" = "${expected_opensearch_digest}" ] \
+                    || release_fail "new-host-opensearch reference and digest must match"
+                rendered_opensearch_reference=$(deployment_resolve_opensearch_image \
+                    "${identity_file}" "${secrets_file}" "${expected_postgres_reference}")
+                [ "${expected_opensearch_reference}" = "${rendered_opensearch_reference}" ] \
+                    || release_fail "new-host-opensearch image does not match rendered Compose"
+                expected_opensearch_image_id=$(release_manifest_value \
+                    image_3_id "${manifest_path}" || true)
+                expected_opensearch_platform=$(release_manifest_value \
+                    image_3_platform "${manifest_path}" || true)
+                release_validate_image_id "${expected_opensearch_image_id}"
+                [ "${expected_opensearch_platform}" = "${platform}" ] \
+                    || release_fail "new-host-opensearch platform does not match target platform"
             fi
             [ "$(release_manifest_value assurance "${manifest_path}" || true)" = integrity-only ] \
                 || release_fail "manifest assurance must be integrity-only"
@@ -184,7 +209,14 @@ else
             "${expected_postgres_reference}" \
             "${expected_postgres_image_id}" \
             "${expected_postgres_platform}"; then
-            local_payload_ready=1
+            if [ "${manifest_offline_scope}" = new-host-core ]; then
+                local_payload_ready=1
+            elif release_local_image_matches \
+                "${expected_opensearch_reference}" \
+                "${expected_opensearch_image_id}" \
+                "${expected_opensearch_platform}"; then
+                local_payload_ready=1
+            fi
         fi
     fi
 
@@ -215,12 +247,19 @@ else
         release_validate_local_image \
             "${tagged_image}" "${expected_image_id}" "${platform}" application
     fi
-    if [ "${manifest_offline_scope}" = new-host-core ]; then
+    if [ "${manifest_offline_scope}" != app-update ]; then
         release_validate_local_image \
             "${expected_postgres_reference}" \
             "${expected_postgres_image_id}" \
             "${expected_postgres_platform}" \
             postgres
+    fi
+    if [ "${manifest_offline_scope}" = new-host-opensearch ]; then
+        release_validate_local_image \
+            "${expected_opensearch_reference}" \
+            "${expected_opensearch_image_id}" \
+            "${expected_opensearch_platform}" \
+            opensearch
     fi
     echo "Offline image identities are bound to the manifest and verified local IDs; registry digest associations are not required after load."
 fi

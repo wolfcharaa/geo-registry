@@ -93,4 +93,33 @@ final class CliRuntimeModuleTest
         Assert::same($exitCode, 0);
         Assert::true(\str_contains($output->fetch(), 'bindings=7 source_hash='));
     }
+
+    public function testDatabaseBackedAddressSourceHelpDoesNotConnectToPostgres(): void
+    {
+        $commands = [
+            'datamos:address-registry:import' => '--require-manifest',
+            'datamos:address-registry:enrich' => '--no-insert-missing',
+            'osm:address-aliases:import' => '--batch-size',
+        ];
+
+        foreach ($commands as $command => $expectedOption) {
+            $output = new BufferedOutput();
+            $exitCode = Dic::run(
+                new CliRuntimeModule(new EnvironmentSnapshot([
+                    'POSTGRES_HOST' => 'postgres-help-must-not-resolve.invalid',
+                ])),
+                static fn(CliRuntime $runtime): int => $runtime->run(
+                    new ArrayInput([
+                        'command' => $command,
+                        '--help' => true,
+                        '--no-ansi' => true,
+                    ]),
+                    $output,
+                ),
+            );
+
+            Assert::same($exitCode, 0);
+            Assert::true(\str_contains($output->fetch(), $expectedOption));
+        }
+    }
 }

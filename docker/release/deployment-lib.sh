@@ -80,6 +80,66 @@ deployment_resolve_core_support_image() (
     printf '%s\n' "${deployment_core_support_image}"
 )
 
+deployment_resolve_opensearch_image() (
+    set -eu
+
+    deployment_search_identity_file=$1
+    deployment_search_secrets_file=$2
+    deployment_search_postgres_image=$3
+    for deployment_search_command in mktemp rm sort; do
+        release_require_command "${deployment_search_command}"
+    done
+
+    deployment_search_prefix=$(release_env_value DOCKER_IMAGE_PREFIX \
+        "${deployment_search_identity_file}" || true)
+    deployment_search_tag=$(release_env_value APP_IMAGE_TAG \
+        "${deployment_search_identity_file}" || true)
+    deployment_search_application_image="${deployment_search_prefix}/app:${deployment_search_tag}"
+    deployment_search_images=$(mktemp)
+    # shellcheck disable=SC2317
+    cleanup_deployment_search_images() {
+        rm -f "${deployment_search_images}"
+    }
+    trap cleanup_deployment_search_images EXIT HUP INT TERM
+
+    # shellcheck disable=SC2154
+    COMPOSE_PROFILES=opensearch \
+    COMPOSE_ENV_FILE="${deployment_search_secrets_file}" \
+    RELEASE_ENV_FILE="${deployment_search_identity_file}" \
+    RELEASE_ARTIFACT_ENV_FILE="${deployment_search_identity_file}" \
+        "${project_root}/docker/compose/prod.sh" config --images \
+        | sort -u >"${deployment_search_images}"
+
+    deployment_search_application_count=0
+    deployment_search_postgres_count=0
+    deployment_search_opensearch_count=0
+    deployment_search_opensearch_image=
+    while IFS= read -r deployment_search_image; do
+        [ -n "${deployment_search_image}" ] || continue
+        if [ "${deployment_search_image}" = "${deployment_search_application_image}" ]; then
+            deployment_search_application_count=$((deployment_search_application_count + 1))
+        elif [ "${deployment_search_image}" = "${deployment_search_postgres_image}" ]; then
+            deployment_search_postgres_count=$((deployment_search_postgres_count + 1))
+        else
+            deployment_search_opensearch_count=$((deployment_search_opensearch_count + 1))
+            deployment_search_opensearch_image=${deployment_search_image}
+        fi
+    done <"${deployment_search_images}"
+
+    [ "${deployment_search_application_count}" -eq 1 ] \
+        || release_fail "rendered OpenSearch Compose profile must contain the frozen application image"
+    [ "${deployment_search_postgres_count}" -eq 1 ] \
+        || release_fail "rendered OpenSearch Compose profile must contain the frozen PostgreSQL image"
+    [ "${deployment_search_opensearch_count}" -eq 1 ] \
+        || release_fail "rendered OpenSearch Compose profile must contain exactly one additional image"
+    case "${deployment_search_opensearch_image}" in
+        *@sha256:*) ;;
+        *) release_fail "rendered OpenSearch image must use an exact sha256 digest" ;;
+    esac
+    release_validate_digest "${deployment_search_opensearch_image##*@}"
+    printf '%s\n' "${deployment_search_opensearch_image}"
+)
+
 deployment_prepare_postgres_image() {
     deployment_postgres_source_file=$1
     deployment_postgres_secrets_file=$2
@@ -108,43 +168,47 @@ deployment_prepare_postgres_image() {
         fi
     fi
 
-    if [ "${deployment_postgres_scope}" = new-host-core ]; then
+    if [ "${deployment_postgres_scope}" != app-update ]; then
         [ "$(release_manifest_value release_version "${deployment_postgres_manifest}" || true)" = "${deployment_postgres_release}" ] \
-            || release_fail "new-host-core manifest release does not match prepared release"
+            || release_fail "new-host manifest release does not match prepared release"
         deployment_postgres_expected_platform=${DOCKER_PLATFORM:-linux/amd64}
         release_validate_platform "${deployment_postgres_expected_platform}"
         [ "$(release_manifest_value platform "${deployment_postgres_manifest}" || true)" = "${deployment_postgres_expected_platform}" ] \
-            || release_fail "new-host-core manifest platform does not match target platform"
+            || release_fail "new-host manifest platform does not match target platform"
         [ "$(release_manifest_value assurance "${deployment_postgres_manifest}" || true)" = integrity-only ] \
-            || release_fail "new-host-core manifest assurance must be integrity-only"
-        [ "$(release_manifest_value image_count "${deployment_postgres_manifest}" || true)" = 2 ] \
-            || release_fail "new-host-core manifest must contain two images"
+            || release_fail "new-host manifest assurance must be integrity-only"
+        case "${deployment_postgres_scope}" in
+            new-host-core) deployment_postgres_expected_image_count=2 ;;
+            new-host-opensearch) deployment_postgres_expected_image_count=3 ;;
+        esac
+        [ "$(release_manifest_value image_count "${deployment_postgres_manifest}" || true)" = "${deployment_postgres_expected_image_count}" ] \
+            || release_fail "new-host manifest image count does not match its scope"
         [ "$(release_manifest_value image_2_role "${deployment_postgres_manifest}" || true)" = postgres ] \
-            || release_fail "new-host-core second image must own the postgres role"
+            || release_fail "new-host scope second image must own the postgres role"
         deployment_postgres_reference=$(release_manifest_value \
             image_2_reference "${deployment_postgres_manifest}" || true)
         deployment_postgres_digest=$(release_manifest_value \
             image_2_digest "${deployment_postgres_manifest}" || true)
         [ "${deployment_postgres_reference}" = "${deployment_postgres_digest}" ] \
-            || release_fail "new-host-core PostgreSQL reference and digest must match"
+            || release_fail "new-host scope PostgreSQL reference and digest must match"
         release_validate_digest "${deployment_postgres_digest##*@}"
         deployment_postgres_rendered=$(deployment_resolve_core_support_image \
             "${deployment_postgres_identity_file}" \
             "${deployment_postgres_secrets_file}")
         [ "${deployment_postgres_reference}" = "${deployment_postgres_rendered}" ] \
-            || release_fail "new-host-core PostgreSQL image does not match rendered Compose"
+            || release_fail "new-host scope PostgreSQL image does not match rendered Compose"
         deployment_postgres_image_id=$(release_manifest_value \
             image_2_id "${deployment_postgres_manifest}" || true)
         deployment_postgres_platform=$(release_manifest_value \
             image_2_platform "${deployment_postgres_manifest}" || true)
         [ "${deployment_postgres_platform}" = "${deployment_postgres_expected_platform}" ] \
-            || release_fail "new-host-core PostgreSQL platform does not match target platform"
+            || release_fail "new-host scope PostgreSQL platform does not match target platform"
         release_validate_local_image \
             "${deployment_postgres_reference}" \
             "${deployment_postgres_image_id}" \
             "${deployment_postgres_platform}" \
             postgres
-        echo "Verified local PostgreSQL image from new-host-core; registry pull is skipped."
+        echo "Verified local PostgreSQL image from ${deployment_postgres_scope}; registry pull is skipped."
         return
     fi
 

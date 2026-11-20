@@ -117,6 +117,8 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	docker/release/tests/recovery-rehearsal-plan-test.sh
 	docker/release/tests/release-source-preparation-test.sh
 	docker/release/tests/init-deployment-test.sh
+	docker/release/tests/offline-gar-source-test.sh
+	docker/release/tests/offline-release-install-test.sh
 	docker/release/tests/restore-progress-test.sh
 	docker/release/tests/update-deployment-test.sh
 	test -f docs/deployment/offline-release.md
@@ -124,6 +126,7 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	test -f docs/deployment/deploy-with-backup.md
 	test -f docs/deployment/README.md
 	test -f docs/deployment/network-access.md
+	test -f docs/deployment/nominatim-lifecycle.md
 	test -f docs/deployment/release-deploy.md
 	test -f docs/deployment/troubleshooting.md
 	test -f docs/README.md
@@ -140,13 +143,44 @@ release-offline: release-payload ## Assemble the selected scoped offline transpo
 		RELEASE_DATA_BACKUP_DIR="$(RELEASE_DATA_BACKUP_DIR)" \
 		RELEASE_DATA_CONTAINER="$(RELEASE_DATA_CONTAINER)" \
 		RELEASE_DATA_RESERVE_GB="$(RELEASE_DATA_RESERVE_GB)" \
+		RELEASE_OFFLINE_RESERVE_GB="$(RELEASE_OFFLINE_RESERVE_GB)" \
+		RELEASE_INCLUDE_GAR_SOURCE="$(RELEASE_INCLUDE_GAR_SOURCE)" \
+		RELEASE_GAR_SOURCE_ARCHIVE="$(RELEASE_GAR_SOURCE_ARCHIVE)" \
+		RELEASE_GAR_SOURCE_SHA256="$(RELEASE_GAR_SOURCE_SHA256)" \
+		RELEASE_GAR_VERSION_ID="$(RELEASE_GAR_VERSION_ID)" \
+		RELEASE_GAR_RELEASE_DATE="$(RELEASE_GAR_RELEASE_DATE)" \
+		RELEASE_GAR_SOURCE_URL="$(RELEASE_GAR_SOURCE_URL)" \
+		RELEASE_GAR_ACQUIRED_AT="$(RELEASE_GAR_ACQUIRED_AT)" \
 		docker/release/build-offline-archive.sh
 .PHONY: release-offline
+
+verify-offline-release: guard-user ## Verify an offline transport archive without publishing its release directory
+	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \
+		OFFLINE_CHECKSUM_PATH="$(OFFLINE_CHECKSUM_PATH)" \
+		RELEASE_INSTALL_ROOT="$(RELEASE_INSTALL_ROOT)" \
+		RELEASE_INSTALL_RESERVE_GB="$(RELEASE_INSTALL_RESERVE_GB)" \
+		OFFLINE_INSTALL_DRY_RUN=1 docker/release/install-offline-release.sh
+.PHONY: verify-offline-release
+
+install-offline-release: guard-user ## Verify and atomically publish one versioned offline release directory
+	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \
+		OFFLINE_CHECKSUM_PATH="$(OFFLINE_CHECKSUM_PATH)" \
+		RELEASE_INSTALL_ROOT="$(RELEASE_INSTALL_ROOT)" \
+		RELEASE_INSTALL_RESERVE_GB="$(RELEASE_INSTALL_RESERVE_GB)" \
+		docker/release/install-offline-release.sh
+.PHONY: install-offline-release
 
 extract-release-data: guard-user ## Verify and extract the optional PostgreSQL backup from an unpacked release
 	RELEASE_EXTRACT_DIR="$(RELEASE_EXTRACT_DIR)" BACKUP_ROOT="$(BACKUP_ROOT)" \
 		RELEASE_DATA_DRY_RUN="$(RELEASE_DATA_DRY_RUN)" docker/release/extract-release-data.sh
 .PHONY: extract-release-data
+
+extract-release-gar-source: guard-user ## Verify and publish the optional raw GAR source from an unpacked release
+	RELEASE_EXTRACT_DIR="$(RELEASE_EXTRACT_DIR)" GAR_SOURCE_ROOT="$(GAR_SOURCE_ROOT)" \
+		RELEASE_GAR_SOURCE_DRY_RUN="$(RELEASE_GAR_SOURCE_DRY_RUN)" \
+		GAR_SOURCE_RESERVE_GB="$(GAR_SOURCE_RESERVE_GB)" \
+		docker/release/extract-release-gar-source.sh
+.PHONY: extract-release-gar-source
 
 deploy-init: guard-user ## Create one protected production config with generated managed PostgreSQL passwords
 	COMPOSE_ENV_FILE="$(COMPOSE_ENV_FILE)" docker/release/init-deployment.sh
@@ -235,6 +269,16 @@ data-gar-download: guard-user ## Download and atomically extract one official GA
 		--env GAR_URL="$(GAR_URL)" --env GAR_SHA256="$(GAR_SHA256)" \
 		maintenance /usr/local/bin/download-gar
 .PHONY: data-gar-download
+
+data-gar-extract: guard-user ## Verify and atomically extract an already transferred GAR full XML archive
+	@test -n "$(GAR_ARCHIVE)" || { echo "Set GAR_ARCHIVE to the transferred ZIP path below /data/gar." >&2; exit 1; }
+	@test -n "$(GAR_SHA256)" || { echo "Set GAR_SHA256 from gar-source-manifest.txt." >&2; exit 1; }
+	@echo "==> Verifying and extracting the transferred GAR release without network access"
+	$(PRODUCTION_COMPOSE) run --rm --no-deps \
+		--env GAR_URL="" --env GAR_ARCHIVE="$(GAR_ARCHIVE)" \
+		--env GAR_DESTINATION="$(GAR_DESTINATION)" \
+		--env GAR_SHA256="$(GAR_SHA256)" maintenance /usr/local/bin/download-gar
+.PHONY: data-gar-extract
 
 data-gar-import: guard-user ## Import GAR regions 50/77 through COPY workers
 	@echo "==> Importing GAR regions 50 and 77 with four COPY workers"

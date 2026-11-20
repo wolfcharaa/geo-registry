@@ -5,6 +5,7 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 project_root=$(CDPATH='' cd -- "${script_dir}/../../.." && pwd)
 fixture_dir="${script_dir}/fixtures"
 temporary_root=$(mktemp -d)
+host_path=${PATH}
 
 cleanup() {
     rm -rf -- "${temporary_root}"
@@ -279,7 +280,7 @@ if grep -Fq 'load --input' "${temporary_root}/docker.log"; then
 fi
 
 prepare_postgres_core() (
-    PATH="${fixture_dir}:${PATH}"
+    PATH="${fixture_dir}:${host_path}"
     FAKE_DOCKER_STATE="${state_file}"
     FAKE_DOCKER_LOG="${temporary_root}/docker.log"
     FAKE_DOCKER_POSTGRES_IMAGE_REFERENCE="${postgres_image}"
@@ -324,7 +325,111 @@ fi
 printf '%s\n' "${postgres_mismatch_output}" \
     | grep -Fq 'postgres image ID is sha256:eeeeeeee'
 
-sed 's/^offline_scope=new-host-core$/offline_scope=app-update/' \
+opensearch_digest=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+opensearch_image="opensearchproject/opensearch:3.9.0@sha256:${opensearch_digest}"
+opensearch_image_id=sha256:1111111111111111111111111111111111111111111111111111111111111111
+printf '%s\n' 'verified offline payload fixture' >"${archive_path}"
+{
+    printf '%s\n' 'manifest_format=3'
+    printf '%s\n' 'offline_scope=new-host-opensearch'
+    printf '%s\n' 'release_version=v0.2.0'
+    printf '%s\n' 'release_tag=v0.2.0'
+    printf 'git_commit=%s\n' "${release_commit}"
+    printf 'config_revision=%s\n' "${release_commit}"
+    printf '%s\n' 'platform=linux/amd64'
+    printf '%s\n' 'archive=source-linux-amd64.tar'
+    printf 'archive_size=%s\n' "$(wc -c <"${archive_path}" | tr -d '[:space:]')"
+    printf 'archive_sha256=%s\n' "${archive_sha256}"
+    printf '%s\n' 'image_count=3'
+    printf '%s\n' 'image_1_role=application'
+    printf 'image_1_reference=%s\n' "${tagged_image}"
+    printf 'image_1_digest=%s\n' "${exact_image}"
+    printf 'image_1_id=sha256:%s\n' "${digest}"
+    printf '%s\n' 'image_1_platform=linux/amd64'
+    printf '%s\n' 'image_2_role=postgres'
+    printf 'image_2_reference=%s\n' "${postgres_image}"
+    printf 'image_2_digest=%s\n' "${postgres_image}"
+    printf 'image_2_id=%s\n' "${postgres_image_id}"
+    printf '%s\n' 'image_2_platform=linux/amd64'
+    printf '%s\n' 'image_3_role=opensearch'
+    printf 'image_3_reference=%s\n' "${opensearch_image}"
+    printf 'image_3_digest=%s\n' "${opensearch_image}"
+    printf 'image_3_id=%s\n' "${opensearch_image_id}"
+    printf '%s\n' 'image_3_platform=linux/amd64'
+    printf 'image_tag=%s\n' "${tagged_image}"
+    printf 'image_digest=%s\n' "${exact_image}"
+    printf '%s\n' 'assurance=integrity-only'
+} >"${artifact_dir}/source-manifest.txt"
+
+: >"${temporary_root}/docker.log"
+opensearch_output=$(PATH="${fixture_dir}:${host_path}" \
+    FAKE_DOCKER_STATE="${state_file}" \
+    FAKE_DOCKER_LOG="${temporary_root}/docker.log" \
+    FAKE_DOCKER_POSTGRES_IMAGE_REFERENCE="${postgres_image}" \
+    FAKE_DOCKER_POSTGRES_IMAGE_ID="${postgres_image_id}" \
+    FAKE_DOCKER_OPENSEARCH_IMAGE_REFERENCE="${opensearch_image}" \
+    FAKE_DOCKER_OPENSEARCH_IMAGE_ID="${opensearch_image_id}" \
+    FAKE_DOCKER_COMPOSE_IMAGES="${tagged_image}
+${postgres_image}" \
+    FAKE_DOCKER_COMPOSE_OPENSEARCH_IMAGES="${tagged_image}
+${postgres_image}
+${opensearch_image}" \
+    COMPOSE_ENV_FILE="${temporary_root}/prod.secrets.env" \
+    RELEASE_ENV_FILE="${temporary_root}/release.env" \
+    PRODUCTION_COMPOSE_MODEL="${temporary_root}/compose.yaml" \
+    RELEASE_ARTIFACT_DIR="${artifact_dir}" \
+    DEPLOY_TARGET=moscow-primary \
+    DEPLOY_EXPECTED_DOCKER_CONTEXT=production \
+    DEPLOY_CONFIRM_TARGET=moscow-primary \
+    DEPLOY_STATE_ROOT="${temporary_root}/deployment-state" \
+    DOCKER_PLATFORM=linux/amd64 \
+        "${project_root}/docker/release/prepare-deployment-image.sh")
+printf '%s\n' "${opensearch_output}" \
+    | grep -Fq 'Preparing offline scope new-host-opensearch from verified media.'
+printf '%s\n' "${opensearch_output}" \
+    | grep -Fq 'All new-host-opensearch images already match manifest ID and platform; archive load is skipped.'
+if grep -Fq 'load --input' "${temporary_root}/docker.log"; then
+    echo 'Offline release contract test failed: verified local OpenSearch scope triggered docker load.' >&2
+    exit 1
+fi
+
+if opensearch_mismatch_output=$(PATH="${fixture_dir}:${host_path}" \
+    FAKE_DOCKER_STATE="${state_file}" \
+    FAKE_DOCKER_POSTGRES_IMAGE_REFERENCE="${postgres_image}" \
+    FAKE_DOCKER_POSTGRES_IMAGE_ID="${postgres_image_id}" \
+    FAKE_DOCKER_OPENSEARCH_IMAGE_REFERENCE="${opensearch_image}" \
+    FAKE_DOCKER_OPENSEARCH_IMAGE_ID=sha256:2222222222222222222222222222222222222222222222222222222222222222 \
+    FAKE_DOCKER_COMPOSE_IMAGES="${tagged_image}
+${postgres_image}" \
+    FAKE_DOCKER_COMPOSE_OPENSEARCH_IMAGES="${tagged_image}
+${postgres_image}
+${opensearch_image}" \
+    COMPOSE_ENV_FILE="${temporary_root}/prod.secrets.env" \
+    RELEASE_ENV_FILE="${temporary_root}/release.env" \
+    PRODUCTION_COMPOSE_MODEL="${temporary_root}/compose.yaml" \
+    RELEASE_ARTIFACT_DIR="${artifact_dir}" \
+    DEPLOY_TARGET=moscow-primary \
+    DEPLOY_EXPECTED_DOCKER_CONTEXT=production \
+    DEPLOY_CONFIRM_TARGET=moscow-primary \
+    DEPLOY_STATE_ROOT="${temporary_root}/deployment-state" \
+    DOCKER_PLATFORM=linux/amd64 \
+        "${project_root}/docker/release/prepare-deployment-image.sh" 2>&1); then
+    echo 'Offline release contract test failed: mismatched OpenSearch image passed verification.' >&2
+    exit 1
+fi
+printf '%s\n' "${opensearch_mismatch_output}" \
+    | grep -Fq 'opensearch image ID is sha256:22222222'
+
+: >"${temporary_root}/docker.log"
+postgres_opensearch_output=$(prepare_postgres_core)
+printf '%s\n' "${postgres_opensearch_output}" \
+    | grep -Fq 'Verified local PostgreSQL image from new-host-opensearch; registry pull is skipped.'
+if grep -Fq ' pull postgres' "${temporary_root}/docker.log"; then
+    echo 'Offline release contract test failed: new-host-opensearch pulled PostgreSQL.' >&2
+    exit 1
+fi
+
+sed 's/^offline_scope=new-host-opensearch$/offline_scope=app-update/' \
     "${artifact_dir}/source-manifest.txt" >"${artifact_dir}/source-manifest.txt.tmp"
 mv "${artifact_dir}/source-manifest.txt.tmp" "${artifact_dir}/source-manifest.txt"
 : >"${temporary_root}/docker.log"

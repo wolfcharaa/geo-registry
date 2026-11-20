@@ -172,12 +172,14 @@ make deploy-image DOCKER_PLATFORM=linux/amd64
 image. Частичный offline payload является ошибкой, а не причиной fallback в
 registry.
 
-Offline manifest имеет scope `app-update` либо `new-host-core` (legacy v3 без
-поля трактуется как `app-update`). Первый переносит только application image.
-Второй переносит также exact PostgreSQL image из rendered production Compose;
-`deploy-image` проверяет count/reference/digest/ID/platform обоих images, а
+Offline manifest имеет scope `app-update`, `new-host-core` либо
+`new-host-opensearch` (legacy v3 без поля трактуется как `app-update`). Первый
+переносит только application image, второй добавляет exact PostgreSQL image,
+третий — exact OpenSearch image из rendered optional profile. `deploy-image`
+проверяет count/role/reference/digest/ID/platform всего image set, а
 `data-init`/`data-restore` повторно проверяют PostgreSQL и пропускают registry
-pull. OpenSearch и Nominatim в core scope не входят.
+pull для обоих new-host scopes. OpenSearch index и Nominatim в transport не
+входят.
 
 Для release identity format 2 в том же каталоге обязателен
 `release-artifact.env`, полученный вместе с offline transport или из
@@ -202,7 +204,7 @@ application-postgres-<identity>/
 └── manifest.txt
 ```
 
-Если найден ровно один backup или full-data release:
+Если найден ровно один backup или backup-data release:
 
 ```shell
 make data-restore
@@ -248,6 +250,12 @@ make data-gar-download GAR_URL='<full_xml_url>'
 make data-gar-import
 make data-address-rebuild
 ```
+
+Для offline source-data path первые три команды заменяются host-side
+`extract-release-gar-source` и container-side `data-gar-extract` из
+[offline runbook](offline-release.md#установка-с-носителя). `data-gar-extract`
+читает уже перенесённый `/data/gar/version-<version_id>/gar-full.zip` и не имеет
+сетевого fallback; import/rebuild ниже остаются теми же.
 
 `data-gar-download` принимает только HTTPS, проверяет ZIP, печатает SHA-256 и
 атомарно публикует extraction. Import читает регионы `50,77`, использует

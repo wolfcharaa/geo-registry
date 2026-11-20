@@ -6,7 +6,7 @@
 
 Production Compose переключает только процессы приложения. Logical backup не
 входит в application image. Он живёт отдельно либо по явному
-`RELEASE_INCLUDE_APPLICATION_DATA=1` упаковывается в full-data offline archive;
+`RELEASE_INCLUDE_APPLICATION_DATA=1` упаковывается в backup-data offline archive;
 в обоих случаях restore остаётся отдельной подтверждаемой операцией.
 
 Для локального development restore с последующим OpenSearch rebuild используйте
@@ -50,7 +50,7 @@ Backup создаётся во временном каталоге на том �
 размер уже записанного сжатого архива и видимая PostgreSQL activity. После
 streaming отдельно обозначаются TOC и checksum phases.
 
-Для переносимого full-data release backup дополнительно оборачивается в
+Для переносимого backup-data release dump дополнительно оборачивается в
 `application-postgres-backup.tar` с двумя файлами и связывается checksum-ами с
 `source-manifest.txt`. Команда `make extract-release-data` проверяет оба уровня
 manifest до публикации обычного backup-каталога.
@@ -98,6 +98,7 @@ make backup-data-preflight \
 ```shell
 make backup-data-preflight \
   BACKUP_COMPONENT=nominatim \
+  BACKUP_CONTAINER=<source-nominatim-container> \
   BACKUP_ROOT=/srv/backups/geo-registry \
   BACKUP_PROVENANCE_NAME=russia-260907.osm.pbf \
   BACKUP_PROVENANCE_SHA256=<64-hex-characters>
@@ -120,6 +121,7 @@ make backup-data \
 
 make backup-data \
   BACKUP_COMPONENT=nominatim \
+  BACKUP_CONTAINER=<source-nominatim-container> \
   BACKUP_ROOT=/srv/backups/geo-registry \
   BACKUP_PROVENANCE_NAME=russia-260907.osm.pbf \
   BACKUP_PROVENANCE_SHA256=<64-hex-characters>
@@ -181,10 +183,13 @@ make restore-data-shadow \
   RESTORE_CONFIRM=create:<target-postgres-container>:geo_registry_restore_v1
 ```
 
-Для Nominatim используется тот же путь с его отдельным backup, совместимым
-PostgreSQL major/image и новой БД `nominatim`. Provisioning нового Nominatim
-cluster/volume остаётся инфраструктурной операцией и не должен переиспользовать
-активный volume.
+Для Nominatim используется тот же low-level путь с его отдельным backup,
+совместимым PostgreSQL major/image и новой БД `nominatim`. Production Compose не
+содержит этот service, поэтому `BACKUP_CONTAINER`, `VERIFY_CONTAINER` и
+`RESTORE_CONTAINER` всегда указываются явно. Provisioning нового cluster/volume
+остаётся инфраструктурной операцией и не должен переиспользовать активный
+volume. Полная граница описана в
+[Nominatim lifecycle](nominatim-lifecycle.md).
 
 ## Проверка Application Restore
 

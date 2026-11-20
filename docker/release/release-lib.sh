@@ -202,8 +202,8 @@ release_validate_manifest_format() {
 
 release_validate_offline_scope() {
     case "$1" in
-        app-update|new-host-core) ;;
-        *) release_fail "offline scope must be app-update or new-host-core" ;;
+        app-update|new-host-core|new-host-opensearch) ;;
+        *) release_fail "offline scope must be app-update, new-host-core or new-host-opensearch" ;;
     esac
 }
 
@@ -216,6 +216,16 @@ release_sha256() {
     fi
 
     shasum -a 256 "${release_file}" | awk '{print $1}'
+}
+
+release_validate_sha256() {
+    release_sha256_value=$1
+
+    case "${release_sha256_value}" in
+        ''|*[!0-9a-f]*) release_fail "SHA-256 must contain lowercase hexadecimal characters" ;;
+    esac
+    [ "${#release_sha256_value}" -eq 64 ] \
+        || release_fail "SHA-256 must contain 64 hexadecimal characters"
 }
 
 release_validate_version() {

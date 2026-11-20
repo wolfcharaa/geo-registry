@@ -13,7 +13,7 @@
 
 Поддерживаются только два входа:
 
-1. распакованный full-data release directory с
+1. распакованный backup-data release directory с
    `source-manifest.txt` и `application-postgres-backup.tar`;
 2. готовый backup directory с двумя файлами:
 
@@ -29,9 +29,9 @@ application-postgres-<version-or-UTC>/
 не являются поддержанным input: для них нет provenance, checksum и безопасного
 restore gate.
 
-Если передан внешний `release-geo-registry-*-offline.tar`, сначала проверьте
-его `.sha256` и распакуйте по разделу «Проверить Transport Archive» из
-[release deploy](../deployment/release-deploy.md). Один внутренний
+Если передан внешний `release-geo-registry-*-offline.tar`, сначала проверьте и
+атомарно установите его по разделу «Установка с носителя» из
+[offline release](../deployment/offline-release.md#установка-с-носителя). Один внутренний
 `application-postgres-backup.tar` без внешнего `source-manifest.txt` также не
 считается достаточным input.
 
@@ -43,12 +43,12 @@ export BACKUP_ROOT=/srv/geo-registry-data/backups
 mkdir -p "${BACKUP_ROOT}"
 ```
 
-## 2. Извлечь Backup Из Full-data Release
+## 2. Извлечь Backup Из Backup-data Release
 
 Если уже передан готовый backup directory, пропустите extraction и сразу
 задайте его абсолютный путь в `BACKUP_DIR`.
 
-Для распакованного full-data release:
+Для распакованного backup-data release:
 
 ```shell
 export RELEASE_VERSION=v1.0.0
@@ -177,7 +177,7 @@ docker/compose/dev.sh run --rm --no-deps app \
   bin/app gar:status --regions=50,77 --exact
 ```
 
-Backup из full-data release связан с exact application revision, поэтому
+Backup из backup-data release связан с exact application revision, поэтому
 pending migrations не ожидаются. Для backup от более старой revision сначала
 нужен отдельный migration/rollback plan; не запускайте `migrate:up` вслепую.
 

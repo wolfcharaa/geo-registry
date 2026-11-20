@@ -84,17 +84,17 @@ final readonly class AddressSourceCliModule implements Module
             $dic
                 ->object(ImportDataMosAddressRegistryCommand::class)
                 ->args([
-                    'importer' => $importer,
-                    'enricher' => $enricher,
+                    'importerProvider' => $dic->provider($importer),
+                    'enricherProvider' => $dic->provider($enricher),
                     'defaultSource' => $dic->value($this->addressSourceConfig->dataMosAddressRegistrySource),
                 ]),
             $dic
                 ->object(EnrichAddressSearchFromDataMosCommand::class)
-                ->arg('enricher', $enricher),
+                ->arg('enricherProvider', $dic->provider($enricher)),
             $dic
                 ->object(ImportOsmAddressAliasesCommand::class)
                 ->args([
-                    'importer' => $osmImporter,
+                    'importerProvider' => $dic->provider($osmImporter),
                     'defaultSource' => $dic->value($this->addressSourceConfig->osmAddressAliasesSource),
                 ]),
         ];

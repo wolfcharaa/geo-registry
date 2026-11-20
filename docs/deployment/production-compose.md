@@ -104,6 +104,18 @@ make data-address-rebuild
 make data-opensearch
 ```
 
+На offline target с перенесённым raw GAR source вместо
+`data-gar-releases`/`data-gar-download` используется
+
+```shell
+make data-gar-extract \
+  GAR_ARCHIVE=/data/gar/version-<version_id>/gar-full.zip \
+  GAR_SHA256='<expected>'
+```
+
+Этот target явно передаёт пустой `GAR_URL`, поэтому отсутствующий локальный ZIP
+не вызывает сетевой fallback.
+
 `data-restore` и `data-init` сами запускают managed PostgreSQL. Для уже
 инициализированного deployment используется отдельный `make deploy-update`,
 который отказывается работать без существующей `geo_registry`.

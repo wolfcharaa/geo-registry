@@ -1,61 +1,88 @@
 # Offline Release И Rollback
 
 Offline release всегда переносит immutable application runtime и выбирает один
-из двух явных scopes:
+из трёх явных scopes:
 
 - `app-update` содержит только application image и предназначен для host, где
   PostgreSQL image уже доступен локально либо может быть получен из registry;
 - `new-host-core` содержит application и exact PostgreSQL images из rendered
-  production Compose и поддерживает core bootstrap без registry access.
+  production Compose и поддерживает core bootstrap без registry access;
+- `new-host-opensearch` добавляет к core exact OpenSearch image из rendered
+  optional profile, чтобы projection можно было построить без registry.
 
-Оба scope по умолчанию code-only. Явный
-`RELEASE_INCLUDE_APPLICATION_DATA=1` дополнительно включает проверенный logical
-dump application PostgreSQL; dump не встраивается в image. Для полностью
-изолированного наполненного нового host выбирайте `new-host-core` вместе с
-этим data bundle либо отдельно подготовленным совместимым backup.
+Все scopes по умолчанию code-only. Два независимых флага добавляют data
+artifacts, не встраивая их в image:
 
-Nominatim и OpenSearch не входят в `new-host-core`: Nominatim сохраняет
-отдельный image/data lifecycle, OpenSearch — optional profile и полностью
-перестраиваемая проекция из PostgreSQL. Их отсутствие не маскируется названием
-core scope.
+- `RELEASE_INCLUDE_APPLICATION_DATA=1` — проверенный logical dump application
+  PostgreSQL для короткого restore-path;
+- `RELEASE_INCLUDE_GAR_SOURCE=1` — официальный full GAR XML ZIP с provenance
+  для fresh import без доступа к сети; только для `new-host-core` и
+  `new-host-opensearch`.
+
+Для полностью изолированного нового host выберите один путь либо явно включите
+оба как независимые recovery inputs. Если нужен OpenSearch, используйте
+`new-host-opensearch`; переносится image, а не index.
+
+`new-host-opensearch` переносит только image: OpenSearch index не является
+canonical backup и после restore строится заново из `address_search` командой
+`make data-opensearch`. Nominatim сохраняет отдельный image/data lifecycle и не
+входит ни в один application release scope; текущая граница и незакрытая
+автоматизация перечислены в [Nominatim lifecycle](nominatim-lifecycle.md).
 
 ## Артефакты
 
-Code-only flat archive содержит пять файлов в корне:
+Code-only flat archive содержит десять файлов в корне:
 
 ```text
 release-geo-registry-vX.Y.Z.bundle
 source-linux-amd64.tar
 source-manifest.txt
+release-artifact.env
+INSTALL.sh
+release-lib.sh
+shell-runtime-lib.sh
+release-state-lib.sh
 RELEASE.md
 DEPLOY.md
 ```
 
-Для release identity format 2 добавляется шестой файл
-`release-artifact.env`; full-data archive соответственно содержит семь файлов.
-Он связывает prepared source OID/config revision с exact image digest и ID и
-должен лежать рядом с `source-manifest.txt` в
-`docker/data/release/<tag>/` на target.
+`release-artifact.env` связывает prepared source OID/config revision с exact
+image digest и ID и после установки должен лежать рядом с
+`source-manifest.txt` в `docker/data/release/<tag>/` на target. `INSTALL.sh` и
+три библиотеки — versioned bootstrap installer: они позволяют проверить и
+атомарно установить transport на чистом host без заранее полученного checkout.
 
 Transport archive и отдельный checksum-файл включают scope в имя, например
 `release-geo-registry-vX.Y.Z-app-update-offline.tar` либо
-`release-geo-registry-vX.Y.Z-new-host-core-offline.tar` и соответствующий
+`release-geo-registry-vX.Y.Z-new-host-core-offline.tar` либо
+`release-geo-registry-vX.Y.Z-new-host-opensearch-offline.tar` и соответствующий
 `.sha256`. Checksum не вкладывается внутрь
 проверяемого tar и передаётся по согласованному доверенному каналу вместе с
 ним. Без подписи или другого identity binding это `integrity-only`: checksum
 сам по себе не подтверждает издателя, если атакующий может заменить и archive,
 и checksum.
 
-Full-data вариант содержит дополнительный файл (шестой без
-`release-artifact.env`, седьмой вместе с ним):
+Backup-data вариант содержит дополнительный файл:
 
 ```text
 application-postgres-backup.tar
 ```
 
+Source-data вариант содержит ещё два независимых файла:
+
+```text
+gar-source-manifest.txt
+gar-full.zip
+```
+
+Если включены оба data-флага, flat archive содержит все три файла. Состав не
+выводится из имени: authoritative значения — `data_bundle` и
+`gar_source_bundle` во внешнем manifest.
+
 В `app-update` файл `source-linux-amd64.tar` содержит self-contained application
 image с HTTP и worker runtime; в `new-host-core` тот же payload дополнительно
-содержит exact PostgreSQL image. `source-manifest.txt` связывает release commit, исходный commit
+содержит exact PostgreSQL image, а `new-host-opensearch` — ещё и exact
+OpenSearch image. `source-manifest.txt` связывает release commit, исходный commit
 image, source references двух locked MessageBus packages, platform, frozen
 tag, config revision, registry digest, local image ID/config digest, размер и
 SHA-256 Docker archive, offline scope и достигнутый assurance level. Для каждого
@@ -74,6 +101,13 @@ tooling требует совпадения всего image set с manifest. Gi
 дополнительно фиксирует SHA-256 data archive, dump SHA-256, время backup и
 release commit. Архив содержит production data без пароля: передавайте и
 храните его как защищённый backup, а не как публичный release asset.
+
+`gar-source-manifest.txt` фиксирует официальный `version_id`, release date,
+исходный HTTPS `full_xml_url`, время получения, имя, размер и SHA-256
+неизменённого `gar-full.zip`. Producer требует заранее зафиксированный checksum,
+проверяет ZIP и наличие GAR XML members, запрещает unsafe paths и archive внутри
+Git checkout. Это публичный source dataset, но checksum всё равно даёт только
+`integrity-only`, пока URL/значение не получены через доверенный канал.
 
 ## Подготовка Релиза
 
@@ -144,6 +178,14 @@ make release-offline \
   DOCKER_PLATFORM=linux/amd64
 ```
 
+Для изолированного host с OpenSearch projection:
+
+```shell
+make release-offline \
+  RELEASE_OFFLINE_SCOPE=new-host-opensearch \
+  DOCKER_PLATFORM=linux/amd64
+```
+
 Команда повторно проверяет image, создаёт atomic Docker archive и manifest,
 проверяет Git bundle в пустом bare repository и собирает flat transport tar в
 корне проекта. Все промежуточные payloads находятся в ignored
@@ -154,9 +196,9 @@ protected storage.
 Payload и transport assembly сериализованы ignored `flock` на пару
 release/platform. Одновременный producer завершается до записи artifacts.
 Scope является частью reuse binding: один artifact directory нельзя молча
-переключить с `app-update` на `new-host-core` или обратно. Выберите scope до
-создания payload; для другого варианта используйте отдельный подготовленный
-release artifact lifecycle.
+переключить между `app-update`, `new-host-core` и `new-host-opensearch`.
+Выберите scope до создания payload; для другого варианта используйте отдельный
+подготовленный release artifact lifecycle.
 Список retained candidates проверяется без удаления:
 
 ```shell
@@ -165,7 +207,8 @@ make release-candidates
 
 Успешные `offline-payload` и `offline-exported` записываются в накопительный
 `phase-manifest.txt`. Повторный запуск проверяет release/config identity,
-platform, offline scope, image digest/ID, archive path, size и SHA-256. Совпавший artifact
+platform, offline scope, image digest/ID, data bundle identity, GAR source
+bundle/SHA-256, archive path, size и SHA-256. Совпавший artifact
 переиспользуется без `docker save` или повторной упаковки; отсутствие либо
 изменение verified файла является ошибкой, а не разрешением молча пересобрать
 тот же release.
@@ -198,6 +241,37 @@ make release-offline \
 совпадение `application_revision` с release commit. Без явного флага data
 archive не создаётся и не включается.
 
+Для source-based bootstrap сохраните выбранную строку из
+`make data-gar-releases`, скачайте полный ZIP в защищённое внешнее хранилище и
+зафиксируйте SHA-256. Имя файла должно быть `gar-full.zip`, а путь — абсолютным и
+вне Git checkout:
+
+```shell
+make release-offline \
+  RELEASE_OFFLINE_SCOPE=new-host-core \
+  DOCKER_PLATFORM=linux/amd64 \
+  RELEASE_INCLUDE_GAR_SOURCE=1 \
+  RELEASE_GAR_SOURCE_ARCHIVE=/srv/release-inputs/gar/gar-full.zip \
+  RELEASE_GAR_SOURCE_SHA256='<64 lowercase hex>' \
+  RELEASE_GAR_VERSION_ID='<version_id>' \
+  RELEASE_GAR_RELEASE_DATE='<YYYY-MM-DD>' \
+  RELEASE_GAR_SOURCE_URL='<full_xml_url>' \
+  RELEASE_GAR_ACQUIRED_AT='<YYYY-MM-DDTHH:MM:SSZ>' \
+  RELEASE_OFFLINE_RESERVE_GB=1
+```
+
+`RELEASE_GAR_SOURCE_SHA256` обязателен: producer не подменяет expected value
+самостоятельно вычисленным. `RELEASE_GAR_RELEASE_DATE` и `version_id` берутся из
+официального metadata response, `ACQUIRED_AT` описывает фактическое получение
+этого ZIP. При необходимости к тому же вызову добавляется
+`RELEASE_INCLUDE_APPLICATION_DATA=1` с backup-параметрами выше.
+
+До записи producer суммирует точные размеры всех transport members и требует на
+filesystem итогового tar ещё `RELEASE_OFFLINE_RESERVE_GB` свободного места
+(по умолчанию `1`). Raw ZIP не копируется в staging, но исходник и готовый tar
+существуют одновременно. Проверяйте также ёмкость и filesystem носителя до
+копирования `.tar` и `.sha256`.
+
 Проверка состава:
 
 ```shell
@@ -207,16 +281,57 @@ sha256sum --check release-geo-registry-v1.0.0-app-update-offline.tar.sha256
 
 ## Установка С Носителя
 
-Перенесите `.tar` и `.tar.sha256` в один каталог. Каждый release
-распаковывается в свой versioned directory:
+Перенесите `.tar` и `.tar.sha256` в один каталог. Сначала проверьте внешний
+checksum, затем извлеките только versioned installer и его библиотеки во
+временный каталог. До этой проверки не распаковывайте весь transport:
 
 ```shell
-cd /srv/releases/geo-registry
-sha256sum --check release-geo-registry-v1.0.0-app-update-offline.tar.sha256
-mkdir -p /srv/releases/geo-registry/v1.0.0
-tar -xf release-geo-registry-v1.0.0-app-update-offline.tar \
-  -C /srv/releases/geo-registry/v1.0.0
+cd /media/geo-registry
+export OFFLINE_ARCHIVE_PATH="$PWD/release-geo-registry-v1.0.0-app-update-offline.tar"
+export OFFLINE_CHECKSUM_PATH="${OFFLINE_ARCHIVE_PATH}.sha256"
+sha256sum --check "${OFFLINE_CHECKSUM_PATH}"
+
+export OFFLINE_BOOTSTRAP_DIR
+OFFLINE_BOOTSTRAP_DIR=$(mktemp -d)
+for installer_file in INSTALL.sh release-lib.sh shell-runtime-lib.sh \
+  release-state-lib.sh; do
+  tar -xOf "${OFFLINE_ARCHIVE_PATH}" "${installer_file}" \
+    > "${OFFLINE_BOOTSTRAP_DIR}/${installer_file}"
+done
+chmod 0700 "${OFFLINE_BOOTSTRAP_DIR}/INSTALL.sh"
 ```
+
+Создайте один writable install root. Сначала выполните полный dry-run: он
+проверяет flat member list, manifest identity, внутренние размеры/checksums,
+Git bundle/tag и свободное место, но не публикует release directory.
+
+```shell
+mkdir -p /srv/releases/geo-registry
+OFFLINE_ARCHIVE_PATH="${OFFLINE_ARCHIVE_PATH}" \
+OFFLINE_CHECKSUM_PATH="${OFFLINE_CHECKSUM_PATH}" \
+RELEASE_INSTALL_ROOT=/srv/releases/geo-registry \
+RELEASE_INSTALL_RESERVE_GB=1 \
+OFFLINE_INSTALL_DRY_RUN=1 \
+  "${OFFLINE_BOOTSTRAP_DIR}/INSTALL.sh"
+```
+
+После успешной проверки повторите без `OFFLINE_INSTALL_DRY_RUN`. Installer
+извлекает archive в private staging directory и одним rename публикует
+`/srv/releases/geo-registry/v1.0.0`; существующий versioned directory он не
+перезаписывает.
+
+```shell
+OFFLINE_ARCHIVE_PATH="${OFFLINE_ARCHIVE_PATH}" \
+OFFLINE_CHECKSUM_PATH="${OFFLINE_CHECKSUM_PATH}" \
+RELEASE_INSTALL_ROOT=/srv/releases/geo-registry \
+RELEASE_INSTALL_RESERVE_GB=1 \
+  "${OFFLINE_BOOTSTRAP_DIR}/INSTALL.sh"
+```
+
+В уже полученном checkout эквивалентные entrypoints —
+`make verify-offline-release` и `make install-offline-release` с теми же
+переменными. Внешний SHA-256 обеспечивает только `integrity-only`: sidecar
+нужно получить по согласованному доверенному каналу.
 
 Создать новый checkout из bundle можно без заранее клонированного repository:
 
@@ -267,6 +382,34 @@ make extract-release-data \
 с обычными `verify-data-backup` и `restore-data-shadow`. Restore не выполняется
 автоматически и не может затронуть действующую БД.
 
+Если `source-manifest.txt` содержит `gar_source_bundle=gar-full-xml`, сначала
+создайте host-каталог, соответствующий `/data/gar`, и выполните read-only
+проверку:
+
+```shell
+mkdir -p "$PWD/docker/data/gar"
+make extract-release-gar-source \
+  RELEASE_EXTRACT_DIR=/srv/releases/geo-registry/v1.0.0 \
+  GAR_SOURCE_ROOT="$PWD/docker/data/gar" \
+  GAR_SOURCE_RESERVE_GB=1 \
+  RELEASE_GAR_SOURCE_DRY_RUN=1
+```
+
+Затем опубликуйте versioned source directory:
+
+```shell
+make extract-release-gar-source \
+  RELEASE_EXTRACT_DIR=/srv/releases/geo-registry/v1.0.0 \
+  GAR_SOURCE_ROOT="$PWD/docker/data/gar" \
+  GAR_SOURCE_RESERVE_GB=1
+```
+
+При external `/data` bind передайте соответствующий host path в
+`GAR_SOURCE_ROOT`; container path всё равно начинается с `/data/gar`.
+Container extraction выполняется только после `deploy-init`, `deploy-image` и
+fresh `data-init` ниже. Host publication заранее требует размер ZIP плюс
+`GAR_SOURCE_RESERVE_GB` на target filesystem; default reserve равен `1` GiB.
+
 Перед изменением runtime создать ignored secret-файл, проверить schema
 compatibility и выполнить read-only release gate:
 
@@ -285,19 +428,23 @@ Docker context должен совпасть с ожидаемым, а endpoint 
 до `docker load` или Compose mutation.
 
 Если tag уже связан с frozen registry digest, archive не требуется. В offline
-сценарии `deploy-image` читает `app-update` либо `new-host-core` из manifest,
-затем fail-closed проверяет manifest и SHA-256 до
+сценарии `deploy-image` читает один из трёх scopes из manifest, затем
+fail-closed проверяет manifest и SHA-256 до
 `docker load`, а затем проверяет загруженный version tag, platform, OCI version
 label, runtime и, для manifest v3, local image ID/config digest.
 `docker load` не обязан восстанавливать registry `RepoDigest`, поэтому
 application image сверяется по transported local ID. Для digest-pinned
 PostgreSQL reference tooling дополнительно требует, чтобы rendered Compose
 reference разрешался в тот же local ID; иначе new-host bootstrap останавливается
-до запуска PostgreSQL.
+до запуска PostgreSQL. Для `new-host-opensearch` та же проверка выполняется для
+image из rendered `opensearch` profile.
 
 После успешного `deploy-image` команды `data-init` и `data-restore` при scope
-`new-host-core` повторно проверяют PostgreSQL reference/ID/platform и не делают
-registry pull. При `app-update` сохраняется explicit connected pull.
+`new-host-core` или `new-host-opensearch` повторно проверяют PostgreSQL
+reference/ID/platform и не делают registry pull. При `app-update` сохраняется
+explicit connected pull. В `new-host-opensearch` после готового
+`address_search` выполните `make data-opensearch`: production wrapper использует
+`--pull never`, поэтому непроверенный registry fallback невозможен.
 Фактическое переключение:
 
 ```shell
@@ -309,13 +456,31 @@ make change-release
 services и их volumes не затрагиваются. Migrations/import/rebuild не запускаются
 неявно и должны быть выполнены в согласованном release window до switch.
 
-Для нового контура порядок данных такой:
+Для нового контура с PostgreSQL backup порядок данных такой:
 
 1. `make restore-data-preflight` для отсутствующей shadow-БД;
 2. `make restore-data-shadow` с точным `RESTORE_CONFIRM`;
 3. `gar:integrity --regions=50,77 --deep --only-failed` на восстановленной БД;
 4. `opensearch:reindex`, затем `opensearch:status` и search smoke;
 5. только после этих gates — переключение DSN/application runtime.
+
+Для source-data path вместо restore выполните:
+
+```shell
+make data-init
+make data-gar-extract \
+  GAR_ARCHIVE=/data/gar/version-<version_id>/gar-full.zip \
+  GAR_SHA256='<archive_sha256 из gar-source-manifest.txt>'
+make data-gar-import
+make data-address-rebuild
+```
+
+`data-gar-extract` не имеет URL и поэтому не может перейти к сетевой загрузке:
+отсутствующий local archive является ошибкой. Extraction публикуется как
+`/data/gar/full` только после checksum, ZIP и member-path checks. После
+integrity/exact gates при необходимости запустите `make data-opensearch`,
+создайте первый verified PostgreSQL backup и только затем активируйте runtime.
+Fresh import и restore не смешиваются.
 
 Точные copy-paste команды, включая требования к target PostgreSQL, DSN,
 одноразовые application containers, OpenSearch rebuild и финальный smoke,
@@ -328,7 +493,8 @@ Rollback использует тот же механизм, а не отдель
 
 1. проверить совместимость текущей schema/data с предыдущим кодом;
 2. восстановить backup, если migration runbook требует data rollback;
-3. распаковать предыдущий offline archive в отдельный каталог;
+3. проверить и установить предыдущий offline archive тем же versioned
+   `INSTALL.sh` в отдельный release directory;
 4. получить предыдущий annotated tag из его bundle и checkout tag;
 5. положить предыдущие payload/manifest в его versioned ignored directory;
 6. выполнить `make deploy-image`, затем `make change-release`;

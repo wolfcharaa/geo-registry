@@ -18,8 +18,9 @@ use Throwable;
 )]
 final class EnrichAddressSearchFromDataMosCommand extends Command
 {
+    /** @param \Closure(): DataMosAddressRegistryEnricher $enricherProvider */
     public function __construct(
-        private readonly DataMosAddressRegistryEnricher $enricher,
+        private readonly \Closure $enricherProvider,
     ) {
         parent::__construct();
     }
@@ -43,7 +44,9 @@ HELP);
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         try {
-            $result = $this->enricher->enrich($input->getOption('no-insert-missing') !== true);
+            $result = ($this->enricherProvider)()->enrich(
+                $input->getOption('no-insert-missing') !== true,
+            );
         } catch (Throwable $error) {
             $output->writeln('<error>' . $error->getMessage() . '</error>');
 

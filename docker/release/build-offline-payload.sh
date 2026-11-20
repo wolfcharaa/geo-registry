@@ -76,7 +76,11 @@ postgres_image_reference=none
 postgres_image_digest=none
 postgres_image_id=none
 postgres_image_platform=none
-if [ "${offline_scope}" = new-host-core ]; then
+opensearch_image_reference=none
+opensearch_image_digest=none
+opensearch_image_id=none
+opensearch_image_platform=none
+if [ "${offline_scope}" != app-update ]; then
     render_env_file=$(release_resolve_path \
         "${RELEASE_RENDER_ENV_FILE:-config/prod.secrets.env.example}")
     release_require_file "${render_env_file}"
@@ -114,6 +118,47 @@ if [ "${offline_scope}" = new-host-core ]; then
     [ "${postgres_image_platform}" = "${platform}" ] \
         || release_fail "PostgreSQL image platform is ${postgres_image_platform:-unavailable}, expected ${platform}"
     image_count=2
+fi
+if [ "${offline_scope}" = new-host-opensearch ]; then
+    rendered_profile_images=$(COMPOSE_PROFILES=opensearch docker compose \
+        --env-file "${render_env_file}" \
+        --env-file "${identity_file}" \
+        --file "${compose_file}" \
+        config --images | sort -u)
+    rendered_profile_application_count=0
+    rendered_profile_postgres_count=0
+    rendered_opensearch_count=0
+    for rendered_profile_image in ${rendered_profile_images}; do
+        if [ "${rendered_profile_image}" = "${tagged_image}" ]; then
+            rendered_profile_application_count=$((rendered_profile_application_count + 1))
+        elif [ "${rendered_profile_image}" = "${postgres_image_reference}" ]; then
+            rendered_profile_postgres_count=$((rendered_profile_postgres_count + 1))
+        else
+            rendered_opensearch_count=$((rendered_opensearch_count + 1))
+            opensearch_image_reference=${rendered_profile_image}
+        fi
+    done
+    [ "${rendered_profile_application_count}" -eq 1 ] \
+        || release_fail "rendered OpenSearch Compose profile must contain the frozen application image"
+    [ "${rendered_profile_postgres_count}" -eq 1 ] \
+        || release_fail "rendered OpenSearch Compose profile must contain the frozen PostgreSQL image"
+    [ "${rendered_opensearch_count}" -eq 1 ] \
+        || release_fail "rendered OpenSearch Compose profile must contain exactly one additional image"
+    case "${opensearch_image_reference}" in
+        *@sha256:*) ;;
+        *) release_fail "rendered OpenSearch image must use an exact sha256 digest" ;;
+    esac
+    opensearch_image_digest=${opensearch_image_reference}
+    release_validate_digest "${opensearch_image_digest##*@}"
+    opensearch_image_id=$(docker image inspect --format '{{.Id}}' \
+        "${opensearch_image_reference}" 2>/dev/null || true)
+    opensearch_image_platform=$(docker image inspect \
+        --format '{{.Os}}/{{.Architecture}}' \
+        "${opensearch_image_reference}" 2>/dev/null || true)
+    release_validate_image_id "${opensearch_image_id}"
+    [ "${opensearch_image_platform}" = "${platform}" ] \
+        || release_fail "OpenSearch image platform is ${opensearch_image_platform:-unavailable}, expected ${platform}"
+    image_count=3
 fi
 
 git -C "${project_root}" cat-file -e "${application_source_commit}^{commit}" 2>/dev/null \
@@ -198,13 +243,21 @@ if [ -f "${phase_manifest_path}" ]; then
                 || release_fail "verified offline payload application platform changed"
             [ "$(release_manifest_value image_count "${manifest_path}" || true)" = "${image_count}" ] \
                 || release_fail "verified offline payload manifest image count changed"
-            if [ "${offline_scope}" = new-host-core ]; then
+            if [ "${offline_scope}" != app-update ]; then
                 [ "$(release_manifest_value image_2_reference "${manifest_path}" || true)" = "${postgres_image_reference}" ] \
                     || release_fail "verified offline payload PostgreSQL reference changed"
                 [ "$(release_manifest_value image_2_id "${manifest_path}" || true)" = "${postgres_image_id}" ] \
                     || release_fail "verified offline payload PostgreSQL image ID changed"
                 [ "$(release_manifest_value image_2_platform "${manifest_path}" || true)" = "${postgres_image_platform}" ] \
                     || release_fail "verified offline payload PostgreSQL platform changed"
+            fi
+            if [ "${offline_scope}" = new-host-opensearch ]; then
+                [ "$(release_manifest_value image_3_reference "${manifest_path}" || true)" = "${opensearch_image_reference}" ] \
+                    || release_fail "verified offline payload OpenSearch reference changed"
+                [ "$(release_manifest_value image_3_id "${manifest_path}" || true)" = "${opensearch_image_id}" ] \
+                    || release_fail "verified offline payload OpenSearch image ID changed"
+                [ "$(release_manifest_value image_3_platform "${manifest_path}" || true)" = "${opensearch_image_platform}" ] \
+                    || release_fail "verified offline payload OpenSearch platform changed"
             fi
 
             echo "Reusing verified offline image payload: ${archive_path}"
@@ -223,8 +276,11 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 set -- docker save --output "${archive_temporary}" "${tagged_image}"
-if [ "${offline_scope}" = new-host-core ]; then
+if [ "${offline_scope}" != app-update ]; then
     set -- "$@" "${postgres_image_reference}"
+fi
+if [ "${offline_scope}" = new-host-opensearch ]; then
+    set -- "$@" "${opensearch_image_reference}"
 fi
 "$@"
 archive_sha256=$(release_sha256 "${archive_temporary}")
@@ -252,12 +308,19 @@ mv "${archive_temporary}" "${archive_path}"
     printf 'image_1_digest=%s\n' "${exact_image}"
     printf 'image_1_id=%s\n' "${image_id}"
     printf 'image_1_platform=%s\n' "${platform}"
-    if [ "${offline_scope}" = new-host-core ]; then
+    if [ "${offline_scope}" != app-update ]; then
         printf '%s\n' 'image_2_role=postgres'
         printf 'image_2_reference=%s\n' "${postgres_image_reference}"
         printf 'image_2_digest=%s\n' "${postgres_image_digest}"
         printf 'image_2_id=%s\n' "${postgres_image_id}"
         printf 'image_2_platform=%s\n' "${postgres_image_platform}"
+    fi
+    if [ "${offline_scope}" = new-host-opensearch ]; then
+        printf '%s\n' 'image_3_role=opensearch'
+        printf 'image_3_reference=%s\n' "${opensearch_image_reference}"
+        printf 'image_3_digest=%s\n' "${opensearch_image_digest}"
+        printf 'image_3_id=%s\n' "${opensearch_image_id}"
+        printf 'image_3_platform=%s\n' "${opensearch_image_platform}"
     fi
     printf 'image_tag=%s\n' "${tagged_image}"
     printf 'image_digest=%s\n' "${exact_image}"

@@ -234,7 +234,8 @@ make release-candidates RELEASE_CANDIDATE_TTL_DAYS=14
 существующие Git tags и actively locked directories всегда защищены. Preview
 не удаляет artifacts; cleanup остаётся отдельной явно подтверждаемой операцией.
 
-Для offline/full-data delivery вместо обязательного registry push собирается
+Для offline delivery с optional backup-data/source-data вместо обязательного
+registry push собирается
 transport archive по [offline release](offline-release.md).
 
 ## Source Release И Production Release

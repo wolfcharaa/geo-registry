@@ -11,7 +11,9 @@ non-root deployment user на заранее выбранном Docker context �
 | Новый сервер, есть проверенный application PostgreSQL backup | registry либо offline media | [Новый сервер с backup](deploy-with-backup.md) | restore, GAR gates и HTTP smoke прошли |
 | Новый сервер, backup нет | доступ к официальным источникам и registry | [Наполнение из источников](deploy-from-sources.md) | import, `address_search`, backup результата и smoke прошли |
 | Существующий managed deployment обновляется | registry либо `app-update` media | [Update в общем release runbook](release-deploy.md#обновить-существующий-managed-deployment) | exact image, migration/data gate и smoke записаны в evidence |
-| Полностью изолированный новый core host | `new-host-core` media | [Offline release](offline-release.md), затем [runbook с backup](deploy-with-backup.md) | application/PostgreSQL images и data проверены локально, smoke прошёл |
+| Полностью изолированный новый core host | `new-host-core` media | [Offline release](offline-release.md), затем restore backup либо fresh GAR import | application/PostgreSQL images и выбранный data artifact проверены локально, smoke прошёл |
+| Изолированный host с OpenSearch projection | `new-host-opensearch` media | [Offline release](offline-release.md), затем `make data-opensearch` | три image identity проверены, индекс перестроен из PostgreSQL |
+| Нужен production reverse geocode | отдельный Nominatim stack | [Nominatim lifecycle](nominatim-lifecycle.md) | exact image/PBF или backup identity, `/status`, reverse smoke и rollback branch доказаны |
 | Нужно произвести release artifact | connected producer | [Source release](source-release.md) | tag OID, image digest/ID, platform и config revision связаны |
 | Нужно записать release на флешку/диск | producer с Docker и готовыми images | [Offline release](offline-release.md) | flat archive, checksum sidecar, Git bundle и manifest проверены |
 | Нужно только проверить recovery contract | read-only | [Backup/restore](data-backup-restore.md) и `make recovery-rehearsal-plan` | target, backup, off-host copy и recovery strategy не имеют blockers |
@@ -25,15 +27,19 @@ backup; `deploy-update` требует существующий managed deployme
 | Artifact | Содержит | Не содержит | Когда выбирать |
 | --- | --- | --- | --- |
 | Git tag/source checkout | source, Compose, scripts, docs, locked package metadata | images, data, secrets | connected build/deploy или review |
-| Offline `app-update` | Git bundle, application image, manifests, `RELEASE.md`, `DEPLOY.md` | PostgreSQL image, data, OpenSearch, Nominatim | update host, где support images уже доступны |
+| Offline `app-update` | Git bundle, application image, manifests, bootstrap installer, `RELEASE.md`, `DEPLOY.md` | PostgreSQL image, data, OpenSearch, Nominatim | update host, где support images уже доступны |
 | Offline `new-host-core` | всё из `app-update` + exact PostgreSQL image | application data по умолчанию, OpenSearch, Nominatim | новый host без registry |
-| Full-data `new-host-core` | core images + verified application PostgreSQL backup | raw GAR XML, OpenSearch index, Nominatim database | физический перенос готового core service |
+| Offline `new-host-opensearch` | всё из `new-host-core` + exact OpenSearch image | application data по умолчанию, OpenSearch index, Nominatim | новый изолированный host с перестраиваемой fuzzy-проекцией |
+| Backup-data `new-host-core` | core images + verified application PostgreSQL backup | raw GAR XML, OpenSearch index, Nominatim database | физический перенос уже наполненного core service |
+| Source-data `new-host-core` | core images + официальный GAR full XML ZIP + provenance manifest | готовая application database, OpenSearch index, Nominatim database | fresh bootstrap из источника без сети |
 | Standalone PostgreSQL backup directory | custom dump + `manifest.txt` | code/images, OpenSearch, Nominatim | connected/offline restore с отдельно полученным release |
 
-`RELEASE_INCLUDE_APPLICATION_DATA=1` относится только к application PostgreSQL.
-Он не превращает archive в полную копию всех optional integrations. Для поиска
-через PostgreSQL этого достаточно; OpenSearch после restore перестраивается из
-`address_search` только если его image уже доступен target.
+`RELEASE_INCLUDE_APPLICATION_DATA=1` включает только application PostgreSQL,
+а `RELEASE_INCLUDE_GAR_SOURCE=1` — только raw GAR source с provenance. Флаги
+независимы, но source bundle разрешён только для `new-host-core` и
+`new-host-opensearch`. Ни один вариант не переносит optional integrations.
+OpenSearch после restore/import перестраивается из `address_search`, если его
+image уже доступен target.
 
 ## Общий Lifecycle
 
@@ -82,12 +88,10 @@ volumes — отдельные операции, а не часть code rollbac
 
 ## Известные Незакрытые Ветки
 
-- Offline packaging не экспортирует OpenSearch image. На полностью
-  изолированном target либо заранее обеспечьте exact image отдельным
-  утверждённым transport, либо оставьте OpenSearch выключенным.
 - Nominatim не входит в production core Compose и не имеет общего offline
-  bundle с application release. Его image, OSM PBF и database recovery —
-  отдельный operator lifecycle.
+  bundle с application release. Его image, OSM PBF и database recovery описаны
+  как отдельный, пока не автоматизированный
+  [operator lifecycle](nominatim-lifecycle.md).
 - Автоматический restore после partial deployment запрещён: фактические writes
   могут быть новее backup. Сначала классифицируйте state и выполните
   `deploy-handover` по [основному runbook](release-deploy.md#recovery-и-диагностика).

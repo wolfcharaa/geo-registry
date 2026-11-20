@@ -124,11 +124,14 @@ printf '%s\n' "${branch_output}" | grep -Fq 'next_action=switch-release-branch'
 core_output=$(TEST_OFFLINE_SCOPE=new-host-core run_plan)
 printf '%s\n' "${core_output}" | grep -Fq 'offline_scope=new-host-core'
 
+opensearch_output=$(TEST_OFFLINE_SCOPE=new-host-opensearch run_plan)
+printf '%s\n' "${opensearch_output}" | grep -Fq 'offline_scope=new-host-opensearch'
+
 if invalid_scope_output=$(TEST_OFFLINE_SCOPE=everything run_plan 2>&1); then
     echo 'Release plan test failed: unknown offline scope was accepted.' >&2
     exit 1
 fi
 printf '%s\n' "${invalid_scope_output}" \
-    | grep -Fq 'offline scope must be app-update or new-host-core'
+    | grep -Fq 'offline scope must be app-update, new-host-core or new-host-opensearch'
 
 echo 'Release read-only plan test passed.'

@@ -59,10 +59,16 @@ case "${command_name}" in
         if [ -n "${FAKE_DOCKER_POSTGRES_IMAGE_REFERENCE:-}" ] \
             && [ "${image}" = "${FAKE_DOCKER_POSTGRES_IMAGE_REFERENCE}" ]; then
             image_role=postgres
+        elif [ -n "${FAKE_DOCKER_OPENSEARCH_IMAGE_REFERENCE:-}" ] \
+            && [ "${image}" = "${FAKE_DOCKER_OPENSEARCH_IMAGE_REFERENCE}" ]; then
+            image_role=opensearch
         fi
 
         if [ "${image_role}" = postgres ]; then
             [ "${FAKE_DOCKER_POSTGRES_LOADED:-${FAKE_DOCKER_EXACT_LOADED:-0}}" = 1 ] \
+                || [ -f "${state_file}" ] || exit 1
+        elif [ "${image_role}" = opensearch ]; then
+            [ "${FAKE_DOCKER_OPENSEARCH_LOADED:-${FAKE_DOCKER_EXACT_LOADED:-0}}" = 1 ] \
                 || [ -f "${state_file}" ] || exit 1
         else
             case "${image}" in
@@ -80,6 +86,8 @@ case "${command_name}" in
             '{{range .RepoDigests}}{{println .}}{{end}}'|'{{index .RepoDigests 0}}')
                 if [ "${image_role}" = postgres ]; then
                     printf '%s\n' "${FAKE_DOCKER_POSTGRES_IMAGE_REFERENCE}"
+                elif [ "${image_role}" = opensearch ]; then
+                    printf '%s\n' "${FAKE_DOCKER_OPENSEARCH_IMAGE_REFERENCE}"
                 else
                     printf '%s\n' "${FAKE_DOCKER_EXACT_IMAGE:-}"
                 fi
@@ -87,6 +95,8 @@ case "${command_name}" in
             '{{.Os}}/{{.Architecture}}')
                 if [ "${image_role}" = postgres ]; then
                     printf '%s\n' "${FAKE_DOCKER_POSTGRES_PLATFORM:-linux/amd64}"
+                elif [ "${image_role}" = opensearch ]; then
+                    printf '%s\n' "${FAKE_DOCKER_OPENSEARCH_PLATFORM:-linux/amd64}"
                 else
                     printf '%s\n' "${FAKE_DOCKER_PLATFORM:-linux/amd64}"
                 fi
@@ -94,6 +104,8 @@ case "${command_name}" in
             '{{.Id}}')
                 if [ "${image_role}" = postgres ]; then
                     printf '%s\n' "${FAKE_DOCKER_POSTGRES_IMAGE_ID:-sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc}"
+                elif [ "${image_role}" = opensearch ]; then
+                    printf '%s\n' "${FAKE_DOCKER_OPENSEARCH_IMAGE_ID:-sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee}"
                 else
                     printf '%s\n' "${FAKE_DOCKER_IMAGE_ID:-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
                 fi
@@ -251,7 +263,11 @@ postgres bbbb
 worker-address cccc
 worker-runtime dddd}"
                 elif [ "${compose_images}" = 1 ]; then
-                    printf '%s\n' "${FAKE_DOCKER_COMPOSE_IMAGES:-}"
+                    if [ "${COMPOSE_PROFILES:-}" = opensearch ]; then
+                        printf '%s\n' "${FAKE_DOCKER_COMPOSE_OPENSEARCH_IMAGES:-${FAKE_DOCKER_COMPOSE_IMAGES:-}}"
+                    else
+                        printf '%s\n' "${FAKE_DOCKER_COMPOSE_IMAGES:-}"
+                    fi
                 elif [ -n "${FAKE_DOCKER_COMPOSE_CONFIG_FILE:-}" ]; then
                     cat "${FAKE_DOCKER_COMPOSE_CONFIG_FILE}"
                 fi

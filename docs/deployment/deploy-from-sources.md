@@ -13,7 +13,10 @@ OpenSearch.
 ```text
 docker/data/
 ├── gar/
-│   ├── gar-full.zip
+│   ├── gar-full.zip                  # connected download
+│   ├── version-<version_id>/         # offline source publication
+│   │   ├── gar-full.zip
+│   │   └── gar-source-manifest.txt
 │   └── full/
 ├── datamos/
 │   ├── addressreestr.jsonl.gz
@@ -110,6 +113,39 @@ ZIP и печатает фактический SHA-256, который нужн�
 переноса. Результат находится в `/data/gar/gar-full.zip` и `/data/gar/full`, то
 есть по умолчанию в `docker/data/gar/` на host. Partial download и partial
 extraction не публикуются как готовые данные.
+
+### Offline-вариант Без Скачивания На Target
+
+Если `new-host-core` или `new-host-opensearch` media содержит
+`gar_source_bundle=gar-full-xml`, не вызывайте `data-gar-releases` и
+`data-gar-download` на target. Сначала установите transport по
+[offline runbook](offline-release.md#установка-с-носителя), затем опубликуйте
+проверенный source directory из его versioned release directory:
+
+```shell
+mkdir -p "$PWD/docker/data/gar"
+make extract-release-gar-source \
+  RELEASE_EXTRACT_DIR=/srv/releases/geo-registry/<release-tag> \
+  GAR_SOURCE_ROOT="$PWD/docker/data/gar" \
+  GAR_SOURCE_RESERVE_GB=1 \
+  RELEASE_GAR_SOURCE_DRY_RUN=1
+make extract-release-gar-source \
+  RELEASE_EXTRACT_DIR=/srv/releases/geo-registry/<release-tag> \
+  GAR_SOURCE_ROOT="$PWD/docker/data/gar" \
+  GAR_SOURCE_RESERVE_GB=1
+```
+
+После уже выполненных `deploy-init`, `deploy-image` и шага 2 распакуйте ZIP без
+сетевого fallback:
+
+```shell
+make data-gar-extract \
+  GAR_ARCHIVE=/data/gar/version-<version_id>/gar-full.zip \
+  GAR_SHA256='<archive_sha256 из gar-source-manifest.txt>'
+```
+
+При external bind замените `GAR_SOURCE_ROOT` на соответствующий host path.
+Дальнейшие import/rebuild шаги совпадают с connected path.
 
 ## 4. Импортировать Регионы 50 И 77
 

@@ -22,6 +22,7 @@ tag; последний подготовленный tag для первого �
 | Наполнить PostgreSQL из официальных источников | [Жизненный цикл данных](docs/guides/data-lifecycle.md) | GAR `50/77` и `address_search` прошли integrity/parity |
 | Поднять development из готового backup | [Development bootstrap](docs/guides/development-data-bootstrap.md) | backup восстановлен, OpenSearch перестроен |
 | Выпустить, перенести или развернуть production release | [Карта deployment-сценариев](docs/deployment/README.md) | выбран один connected/offline путь с явными data и recovery gates |
+| Подключить production reverse geocode | [Nominatim lifecycle](docs/deployment/nominatim-lifecycle.md) | отдельный image/PBF или backup path прошёл status, smoke и rollback gates |
 | Подключить HTTP-клиент | [OpenAPI](docs/api/openapi.yaml) | запросы search/suggest/find/reverse соответствуют контракту |
 | Перейти с legacy | [Migration guide](docs/migration/from-legacy.md) | старые данные и команды сопоставлены с новым runtime |
 
@@ -62,13 +63,17 @@ backup. Exact requirements, отключение optional integrations и succes
 - наполнение нового сервера из официальных источников;
 - connected update существующего managed deployment;
 - offline `app-update`;
-- offline `new-host-core`, при необходимости с application PostgreSQL data
-  bundle.
+- offline `new-host-core`, при необходимости с application PostgreSQL backup
+  либо проверенным raw GAR source bundle;
+- offline `new-host-opensearch`, если изолированному host нужен exact
+  OpenSearch image для последующего rebuild projection.
 
 Для полностью изолированного core host поддерживается перенос exact application
-и PostgreSQL images, Git bundle, manifests и проверенного PostgreSQL backup на
-съёмном носителе. OpenSearch и Nominatim имеют отдельные image/data boundaries
-и не входят в `new-host-core`; ограничения перечислены до команд в
+и PostgreSQL images, Git bundle, manifests и одного из явных data-path: готового
+PostgreSQL backup либо официального full GAR ZIP для fresh import. Оба data
+artifact могут быть включены независимо. `new-host-opensearch` добавляет image,
+но не переносит индекс: он перестраивается из `address_search`. Nominatim
+сохраняет отдельный image/data lifecycle. Границы перечислены до команд в
 [offline runbook](docs/deployment/offline-release.md).
 
 ## Как Появляются Данные
