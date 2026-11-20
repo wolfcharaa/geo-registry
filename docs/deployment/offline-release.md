@@ -29,9 +29,41 @@ canonical backup и после restore строится заново из `addre
 входит ни в один application release scope; текущая граница и незакрытая
 автоматизация перечислены в [Nominatim lifecycle](nominatim-lifecycle.md).
 
+## Граница Полной Автономности
+
+`new-host-core` и `new-host-opensearch` делают автономной доставку application
+core: registry, Git remote и официальный GAR endpoint на target не нужны, если
+в transport включён выбранный data-path. Это не установочный образ операционной
+системы. До переноса на target уже должны быть установлены Linux, Docker Engine,
+Docker Compose `2.24.4+`, Git, Make и системные утилиты, перечисленные
+`HOST-CHECK.sh`. Archive также не создаёт deployment user, Docker context,
+filesystem/RAID, firewall, secrets или signer trust anchor.
+
+Полная offline-доставка core имеет один из трёх явных intents:
+
+| Intent | Обязательный scope | Обязательные данные в том же transport |
+| --- | --- | --- |
+| `new-host-restore` | `new-host-core` либо `new-host-opensearch` | verified application PostgreSQL backup |
+| `new-host-fresh` | `new-host-core` либо `new-host-opensearch` | официальный full GAR XML ZIP с provenance |
+| `new-host-restore-and-fresh` | `new-host-core` либо `new-host-opensearch` | оба независимых data-path |
+
+`app-update` использует intent `update` и не является полным bootstrap нового
+сервера: PostgreSQL и другие support images должны уже быть доступны локально.
+Nominatim не относится к application core и остаётся отдельной delivery-веткой.
+
+`HOST-CHECK.sh` поставляется внутри transport и до установки read-only
+проверяет checksum, intent/scope/data binding, Linux/platform, локальный Docker
+context, Engine, Compose version и `config --hash`, системные команды и место в
+Docker root. Manifest переносит текущую границу production profile: минимум
+`8 CPU / 32 GiB RAM / 192 GiB free disk`, рекомендация
+`16 CPU / 48 GiB / 384 GiB`. Disk gate берёт максимум из profile minimum и
+размера image archive плюс `OFFLINE_DOCKER_RESERVE_GB`. Проверка не оценивает
+будущий рост конкретного PostgreSQL dataset сверх profile minimum, поэтому
+capacity plan для базы и backup остаётся отдельным обязательным входом.
+
 ## Артефакты
 
-Code-only flat archive содержит десять файлов в корне:
+Code-only flat archive содержит двенадцать файлов в корне:
 
 ```text
 release-geo-registry-vX.Y.Z.bundle
@@ -39,6 +71,8 @@ source-linux-amd64.tar
 source-manifest.txt
 release-artifact.env
 INSTALL.sh
+HOST-CHECK.sh
+BOOTSTRAP.sh
 release-lib.sh
 shell-runtime-lib.sh
 release-state-lib.sh
@@ -51,6 +85,15 @@ image digest и ID и после установки должен лежать р
 `source-manifest.txt` в `docker/data/release/<tag>/` на target. `INSTALL.sh` и
 три библиотеки — versioned bootstrap installer: они позволяют проверить и
 атомарно установить transport на чистом host без заранее полученного checkout.
+`HOST-CHECK.sh` использует те же versioned библиотеки и отделяет готовность
+операционной среды от целостности release directory. Новый manifest явно
+объявляет capability `host_doctor=HOST-CHECK.sh`; старый v3 transport без этого
+поля сохраняет прежний точный member list и проверяется своим versioned
+runbook, но не должен выдаваться за media с host-readiness gate.
+`BOOTSTRAP.sh` атомарно создаёт detached checkout exact annotated tag и
+публикует verified image payload/manifest/identity в его ignored artifact
+directory. На одном filesystem большой image tar передаётся hardlink без
+второй физической копии; между filesystems выполняется обычное копирование.
 
 Transport archive и отдельный checksum-файл включают scope в имя, например
 `release-geo-registry-vX.Y.Z-app-update-offline.tar` либо
@@ -327,13 +370,38 @@ sha256sum --check "${OFFLINE_CHECKSUM_PATH}"
 
 export OFFLINE_BOOTSTRAP_DIR
 OFFLINE_BOOTSTRAP_DIR=$(mktemp -d)
-for installer_file in INSTALL.sh release-lib.sh shell-runtime-lib.sh \
+for installer_file in INSTALL.sh HOST-CHECK.sh release-lib.sh shell-runtime-lib.sh \
   release-state-lib.sh; do
   tar -xOf "${OFFLINE_ARCHIVE_PATH}" "${installer_file}" \
     > "${OFFLINE_BOOTSTRAP_DIR}/${installer_file}"
 done
-chmod 0700 "${OFFLINE_BOOTSTRAP_DIR}/INSTALL.sh"
+chmod 0700 "${OFFLINE_BOOTSTRAP_DIR}/INSTALL.sh" \
+  "${OFFLINE_BOOTSTRAP_DIR}/HOST-CHECK.sh"
 ```
+
+До публикации release directory подтвердите, что это правильный носитель и
+что локальный target готов к автономному запуску. Пример для полного restore
+core с OpenSearch:
+
+```shell
+OFFLINE_ARCHIVE_PATH="${OFFLINE_ARCHIVE_PATH}" \
+OFFLINE_CHECKSUM_PATH="${OFFLINE_CHECKSUM_PATH}" \
+OFFLINE_EXPECTED_SCOPE=new-host-opensearch \
+OFFLINE_DELIVERY_INTENT=new-host-restore \
+OFFLINE_DOCKER_RESERVE_GB=10 \
+DEPLOY_EXPECTED_DOCKER_CONTEXT=production \
+  "${OFFLINE_BOOTSTRAP_DIR}/HOST-CHECK.sh"
+```
+
+Для fresh import замените intent на `new-host-fresh`; если media намеренно
+содержит и backup, и raw GAR source, используйте
+`new-host-restore-and-fresh`. `status=ready` означает, что host и состав media
+согласованы; поля `nominatim_bundle=excluded` и
+`opensearch_index=rebuild-from-postgresql` сохраняют границы результата.
+`status=blocked` не изменяет Docker или filesystem. В существующем checkout
+тот же gate доступен как `make offline-host-doctor` с теми же переменными.
+Поля `host_min_*` и `host_recommended_*` берутся из release manifest, а не из
+документации ветки, поэтому требования остаются связаны с переносимым tag.
 
 Создайте один writable install root. Сначала выполните полный dry-run: он
 проверяет flat member list, manifest identity, внутренние размеры/checksums,
@@ -377,27 +445,34 @@ RELEASE_INSTALL_RESERVE_GB=1 \
 только при осознанном отсутствии `OFFLINE_REQUIRE_SIGNATURE=1` и остаётся
 `integrity-only`.
 
-Создать новый checkout из bundle можно без заранее клонированного repository:
+Создайте parent для нового checkout и сначала проверьте bootstrap без записи:
 
 ```shell
-mkdir -p /srv/apps/geo-registry
-cd /srv/apps/geo-registry
-git init
-git fetch /srv/releases/geo-registry/v1.0.0/release-geo-registry-v1.0.0.bundle \
-  refs/heads/main:refs/remotes/release/main \
-  refs/tags/v1.0.0:refs/tags/v1.0.0
-git switch --detach v1.0.0
-test "$(git cat-file -t refs/tags/v1.0.0)" = tag
-test "$(git rev-parse HEAD)" = "$(git rev-parse 'refs/tags/v1.0.0^{commit}')"
-
-mkdir -p docker/data/release/v1.0.0
-cp /srv/releases/geo-registry/v1.0.0/source-linux-amd64.tar \
-  docker/data/release/v1.0.0/
-cp /srv/releases/geo-registry/v1.0.0/source-manifest.txt \
-  docker/data/release/v1.0.0/
-cp /srv/releases/geo-registry/v1.0.0/release-artifact.env \
-  docker/data/release/v1.0.0/
+mkdir -p /srv/apps
+RELEASE_EXTRACT_DIR=/srv/releases/geo-registry/v1.0.0 \
+RELEASE_CHECKOUT_PATH=/srv/apps/geo-registry \
+OFFLINE_CHECKOUT_RESERVE_GB=1 \
+OFFLINE_CHECKOUT_DRY_RUN=1 \
+  /srv/releases/geo-registry/v1.0.0/BOOTSTRAP.sh
 ```
+
+После успешного dry-run повторите без `OFFLINE_CHECKOUT_DRY_RUN`:
+
+```shell
+RELEASE_EXTRACT_DIR=/srv/releases/geo-registry/v1.0.0 \
+RELEASE_CHECKOUT_PATH=/srv/apps/geo-registry \
+OFFLINE_CHECKOUT_RESERVE_GB=1 \
+  /srv/releases/geo-registry/v1.0.0/BOOTSTRAP.sh
+```
+
+Bootstrap заново проверяет bundle/archive checksums, manifest, artifact
+identity, annotated tag и peeled commit, строит checkout в private staging и
+публикует его одним rename. Существующий target не перезаписывается. При
+разных filesystems dry-run требует размер image archive плюс
+`OFFLINE_CHECKOUT_RESERVE_GB` (по умолчанию `1`) на checkout filesystem. При
+hardlink оба имени указывают на один inode; удаление или retention installed
+release directory всё равно выполняйте только отдельной утверждённой cleanup
+операцией после проверки rollback/data obligations.
 
 `release-artifact.env` обязателен для текущего identity format 2. Он связывает
 checked-out tag и tracked Compose revision с exact image digest/ID. Legacy

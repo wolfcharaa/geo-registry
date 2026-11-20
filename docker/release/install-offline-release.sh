@@ -184,13 +184,51 @@ case "${gar_source_bundle}" in
         ;;
     *) release_fail "unsupported offline GAR source bundle: ${gar_source_bundle:-missing}" ;;
 esac
+host_doctor=$(release_manifest_value host_doctor "${manifest_temporary}" || true)
+case "${host_doctor}" in
+    '') ;;
+    HOST-CHECK.sh) ;;
+    *) release_fail "unsupported offline host doctor: ${host_doctor}" ;;
+esac
+checkout_bootstrap=$(release_manifest_value checkout_bootstrap \
+    "${manifest_temporary}" || true)
+case "${checkout_bootstrap}" in
+    '') ;;
+    BOOTSTRAP.sh) ;;
+    *) release_fail "unsupported offline checkout bootstrap: ${checkout_bootstrap}" ;;
+esac
+if [ -n "${host_doctor}" ] && [ -z "${checkout_bootstrap}" ]; then
+    release_fail 'offline host doctor media must include checkout bootstrap capability'
+fi
+if [ -n "${host_doctor}" ]; then
+    [ "$(release_manifest_value host_capacity_profile "${manifest_temporary}" || true)" = \
+        postgres-prod ] \
+        || release_fail 'offline host doctor requires postgres-prod capacity profile'
+    for host_capacity_key in host_min_cpu host_recommended_cpu \
+        host_min_memory_gb host_recommended_memory_gb \
+        host_min_free_disk_gb host_recommended_free_disk_gb
+    do
+        host_capacity_value=$(release_manifest_value "${host_capacity_key}" \
+            "${manifest_temporary}" || true)
+        release_validate_size "${host_capacity_value}"
+        [ "${host_capacity_value}" -gt 0 ] \
+            || release_fail "${host_capacity_key} must be a positive integer"
+    done
+fi
 
 set -- "${bundle_name}" "${archive_name}"
 if [ -n "${data_archive_name}" ]; then
     set -- "$@" "${data_archive_name}"
 fi
 set -- "$@" source-manifest.txt release-artifact.env
-set -- "$@" INSTALL.sh release-lib.sh shell-runtime-lib.sh release-state-lib.sh
+set -- "$@" INSTALL.sh
+if [ -n "${host_doctor}" ]; then
+    set -- "$@" "${host_doctor}"
+fi
+if [ -n "${checkout_bootstrap}" ]; then
+    set -- "$@" "${checkout_bootstrap}"
+fi
+set -- "$@" release-lib.sh shell-runtime-lib.sh release-state-lib.sh
 set -- "$@" RELEASE.md DEPLOY.md
 if [ -n "${gar_manifest_name}" ]; then
     set -- "$@" "${gar_manifest_name}" "${gar_archive_name}"
@@ -298,7 +336,14 @@ deploy_guide_size=$(offline_member_size DEPLOY.md)
 release_validate_size "${deploy_guide_size}"
 [ "${deploy_guide_size}" -gt 0 ] \
     || release_fail "offline deploy guide is empty"
-for tooling_member in INSTALL.sh release-lib.sh shell-runtime-lib.sh release-state-lib.sh; do
+set -- INSTALL.sh release-lib.sh shell-runtime-lib.sh release-state-lib.sh
+if [ -n "${host_doctor}" ]; then
+    set -- "$@" "${host_doctor}"
+fi
+if [ -n "${checkout_bootstrap}" ]; then
+    set -- "$@" "${checkout_bootstrap}"
+fi
+for tooling_member in "$@"; do
     tooling_member_size=$(offline_member_size "${tooling_member}")
     release_validate_size "${tooling_member_size}"
     [ "${tooling_member_size}" -gt 0 ] \

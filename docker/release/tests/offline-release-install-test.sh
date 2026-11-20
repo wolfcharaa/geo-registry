@@ -46,6 +46,15 @@ archive_size=${archive_size}
 archive_sha256=${archive_sha256}
 git_bundle=${bundle_name}
 git_bundle_sha256=${bundle_sha256}
+host_doctor=HOST-CHECK.sh
+checkout_bootstrap=BOOTSTRAP.sh
+host_capacity_profile=postgres-prod
+host_min_cpu=8
+host_recommended_cpu=16
+host_min_memory_gb=32
+host_recommended_memory_gb=48
+host_min_free_disk_gb=192
+host_recommended_free_disk_gb=384
 data_bundle=none
 gar_source_bundle=none
 assurance=integrity-only
@@ -62,6 +71,10 @@ printf '%s\n' 'Offline release test guide.' > "${stage_directory}/RELEASE.md"
 printf '%s\n' 'Offline deploy test guide.' > "${stage_directory}/DEPLOY.md"
 cp "${project_root}/docker/release/install-offline-release.sh" \
     "${stage_directory}/INSTALL.sh"
+cp "${project_root}/docker/release/offline-host-doctor.sh" \
+    "${stage_directory}/HOST-CHECK.sh"
+cp "${project_root}/docker/release/bootstrap-offline-checkout.sh" \
+    "${stage_directory}/BOOTSTRAP.sh"
 cp "${project_root}/docker/release/release-lib.sh" "${stage_directory}/release-lib.sh"
 cp "${project_root}/docker/release/shell-runtime-lib.sh" \
     "${stage_directory}/shell-runtime-lib.sh"
@@ -72,7 +85,7 @@ archive_name=release-geo-registry-v9.9.9-app-update-offline.tar
 archive_path="${temporary_root}/${archive_name}"
 tar -cf "${archive_path}" -C "${stage_directory}" \
     "${bundle_name}" source-linux-amd64.tar source-manifest.txt \
-    release-artifact.env INSTALL.sh release-lib.sh shell-runtime-lib.sh \
+    release-artifact.env INSTALL.sh HOST-CHECK.sh BOOTSTRAP.sh release-lib.sh shell-runtime-lib.sh \
     release-state-lib.sh RELEASE.md DEPLOY.md
 archive_sha=$(sha256sum "${archive_path}" | awk '{print $1}')
 checksum_path="${archive_path}.sha256"
@@ -80,7 +93,7 @@ printf '%s  %s\n' "${archive_sha}" "${archive_name}" > "${checksum_path}"
 
 bootstrap_directory="${temporary_root}/bootstrap"
 mkdir -p "${bootstrap_directory}"
-for bootstrap_member in INSTALL.sh release-lib.sh shell-runtime-lib.sh \
+for bootstrap_member in INSTALL.sh HOST-CHECK.sh BOOTSTRAP.sh release-lib.sh shell-runtime-lib.sh \
     release-state-lib.sh; do
     tar -xOf "${archive_path}" "${bootstrap_member}" \
         > "${bootstrap_directory}/${bootstrap_member}"
@@ -99,6 +112,35 @@ dry_run_output=$(
 printf '%s\n' "${dry_run_output}" | grep -Fq 'dry-run publishes no release directory'
 printf '%s\n' "${dry_run_output}" | grep -Fq 'Transport assurance: integrity-only'
 [ ! -e "${install_root}/v9.9.9" ]
+
+legacy_root="${temporary_root}/legacy-v3"
+legacy_stage="${legacy_root}/stage"
+legacy_install_root="${legacy_root}/releases"
+mkdir -p "${legacy_stage}" "${legacy_install_root}"
+for legacy_member in "${bundle_name}" source-linux-amd64.tar \
+    release-artifact.env INSTALL.sh release-lib.sh shell-runtime-lib.sh \
+    release-state-lib.sh RELEASE.md DEPLOY.md; do
+    cp "${stage_directory}/${legacy_member}" "${legacy_stage}/${legacy_member}"
+done
+grep -Ev '^(host_(doctor|capacity_profile|min_cpu|recommended_cpu|min_memory_gb|recommended_memory_gb|min_free_disk_gb|recommended_free_disk_gb)|checkout_bootstrap)=' \
+    "${stage_directory}/source-manifest.txt" \
+    > "${legacy_stage}/source-manifest.txt"
+legacy_archive="${legacy_root}/${archive_name}"
+tar -cf "${legacy_archive}" -C "${legacy_stage}" \
+    "${bundle_name}" source-linux-amd64.tar source-manifest.txt \
+    release-artifact.env INSTALL.sh release-lib.sh shell-runtime-lib.sh \
+    release-state-lib.sh RELEASE.md DEPLOY.md
+legacy_sha=$(sha256sum "${legacy_archive}" | awk '{print $1}')
+printf '%s  %s\n' "${legacy_sha}" "${archive_name}" > "${legacy_archive}.sha256"
+legacy_output=$(
+    OFFLINE_ARCHIVE_PATH="${legacy_archive}" \
+    OFFLINE_CHECKSUM_PATH="${legacy_archive}.sha256" \
+    RELEASE_INSTALL_ROOT="${legacy_install_root}" \
+    RELEASE_INSTALL_RESERVE_GB=0 \
+    OFFLINE_INSTALL_DRY_RUN=1 \
+        "${installer_path}"
+)
+printf '%s\n' "${legacy_output}" | grep -Fq 'dry-run publishes no release directory'
 
 signing_key="${temporary_root}/offline-signing-key"
 allowed_signers_path="${temporary_root}/allowed-signers"

@@ -119,6 +119,8 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	docker/release/tests/release-source-preparation-test.sh
 	docker/release/tests/init-deployment-test.sh
 	docker/release/tests/offline-gar-source-test.sh
+	docker/release/tests/offline-checkout-bootstrap-test.sh
+	docker/release/tests/offline-host-doctor-test.sh
 	docker/release/tests/offline-release-install-test.sh
 	docker/release/tests/restore-progress-test.sh
 	docker/release/tests/update-deployment-test.sh
@@ -161,6 +163,16 @@ sign-offline-release: guard-user ## Create a detached SSH signature for one veri
 		OFFLINE_SIGNER_IDENTITY="$(OFFLINE_SIGNER_IDENTITY)" \
 		docker/release/sign-offline-release.sh
 .PHONY: sign-offline-release
+
+offline-host-doctor: guard-user ## Check complete offline media and target host readiness without mutations
+	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \
+		OFFLINE_CHECKSUM_PATH="$(OFFLINE_CHECKSUM_PATH)" \
+		OFFLINE_EXPECTED_SCOPE="$(OFFLINE_EXPECTED_SCOPE)" \
+		OFFLINE_DELIVERY_INTENT="$(OFFLINE_DELIVERY_INTENT)" \
+		OFFLINE_DOCKER_RESERVE_GB="$(OFFLINE_DOCKER_RESERVE_GB)" \
+		DEPLOY_EXPECTED_DOCKER_CONTEXT="$(DEPLOY_EXPECTED_DOCKER_CONTEXT)" \
+		docker/release/offline-host-doctor.sh
+.PHONY: offline-host-doctor
 
 verify-offline-release: guard-user ## Verify an offline transport archive without publishing its release directory
 	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \

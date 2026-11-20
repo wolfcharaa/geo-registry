@@ -20,15 +20,21 @@ source_env_file=$(release_resolve_path "${RELEASE_ENV_FILE:-${RELEASE_SOURCE_ENV
 release_require_file "${source_env_file}"
 compose_file=$(release_resolve_path "${RELEASE_COMPOSE_FILE:-docker/compose/prod/compose.yaml}")
 release_require_file "${compose_file}"
+capacity_profile_path="${project_root}/config/postgres/prod.env"
+release_require_file "${capacity_profile_path}"
 quick_guide_path="${project_root}/docs/deployment/offline-release.md"
 deploy_guide_path="${project_root}/docs/deployment/release-deploy.md"
 installer_path="${script_dir}/install-offline-release.sh"
+host_doctor_path="${script_dir}/offline-host-doctor.sh"
+checkout_bootstrap_path="${script_dir}/bootstrap-offline-checkout.sh"
 release_library_path="${script_dir}/release-lib.sh"
 shell_runtime_library_path="${script_dir}/shell-runtime-lib.sh"
 release_state_library_path="${script_dir}/release-state-lib.sh"
 release_require_file "${quick_guide_path}"
 release_require_file "${deploy_guide_path}"
 release_require_file "${installer_path}"
+release_require_file "${host_doctor_path}"
+release_require_file "${checkout_bootstrap_path}"
 release_require_file "${release_library_path}"
 release_require_file "${shell_runtime_library_path}"
 release_require_file "${release_state_library_path}"
@@ -39,6 +45,26 @@ release_validate_platform "${platform}"
 platform_slug=$(printf '%s' "${platform}" | tr / -)
 offline_scope=${RELEASE_OFFLINE_SCOPE:-app-update}
 release_validate_offline_scope "${offline_scope}"
+host_min_cpu=$(release_env_value POSTGRES_MIN_CPU "${capacity_profile_path}" || true)
+host_recommended_cpu=$(release_env_value POSTGRES_RECOMMENDED_CPU \
+    "${capacity_profile_path}" || true)
+host_min_memory_gb=$(release_env_value POSTGRES_MIN_MEMORY_GB \
+    "${capacity_profile_path}" || true)
+host_recommended_memory_gb=$(release_env_value POSTGRES_RECOMMENDED_MEMORY_GB \
+    "${capacity_profile_path}" || true)
+host_min_free_disk_gb=$(release_env_value POSTGRES_MIN_FREE_DISK_GB \
+    "${capacity_profile_path}" || true)
+host_recommended_free_disk_gb=$(release_env_value POSTGRES_RECOMMENDED_FREE_DISK_GB \
+    "${capacity_profile_path}" || true)
+for host_capacity_value in \
+    "${host_min_cpu}" "${host_recommended_cpu}" \
+    "${host_min_memory_gb}" "${host_recommended_memory_gb}" \
+    "${host_min_free_disk_gb}" "${host_recommended_free_disk_gb}"
+do
+    release_validate_size "${host_capacity_value}"
+    [ "${host_capacity_value}" -gt 0 ] \
+        || release_fail 'production host capacity values must be positive integers'
+done
 case "${offline_scope}" in
     app-update) expected_image_count=1 ;;
     new-host-core) expected_image_count=2 ;;
@@ -439,11 +465,20 @@ verifier_dir=
 mv "${bundle_temporary}" "${bundle_path}"
 bundle_sha256=$(release_sha256 "${bundle_path}")
 
-awk -F= '$1 !~ /^(git_bundle|git_bundle_sha256|data_bundle|data_archive|data_archive_sha256|data_created_at|data_dump_sha256|gar_source_bundle|gar_source_archive|gar_source_archive_size|gar_source_archive_sha256|gar_source_manifest|gar_source_manifest_sha256|gar_source_version_id|gar_source_release_date|gar_source_url|gar_source_acquired_at)$/' \
+awk -F= '$1 !~ /^(git_bundle|git_bundle_sha256|host_doctor|checkout_bootstrap|host_capacity_profile|host_min_cpu|host_recommended_cpu|host_min_memory_gb|host_recommended_memory_gb|host_min_free_disk_gb|host_recommended_free_disk_gb|data_bundle|data_archive|data_archive_sha256|data_created_at|data_dump_sha256|gar_source_bundle|gar_source_archive|gar_source_archive_size|gar_source_archive_sha256|gar_source_manifest|gar_source_manifest_sha256|gar_source_version_id|gar_source_release_date|gar_source_url|gar_source_acquired_at)$/' \
     "${manifest_path}" > "${manifest_temporary}"
 {
     printf 'git_bundle=%s\n' "${bundle_name}"
     printf 'git_bundle_sha256=%s\n' "${bundle_sha256}"
+    printf '%s\n' 'host_doctor=HOST-CHECK.sh'
+    printf '%s\n' 'checkout_bootstrap=BOOTSTRAP.sh'
+    printf '%s\n' 'host_capacity_profile=postgres-prod'
+    printf 'host_min_cpu=%s\n' "${host_min_cpu}"
+    printf 'host_recommended_cpu=%s\n' "${host_recommended_cpu}"
+    printf 'host_min_memory_gb=%s\n' "${host_min_memory_gb}"
+    printf 'host_recommended_memory_gb=%s\n' "${host_recommended_memory_gb}"
+    printf 'host_min_free_disk_gb=%s\n' "${host_min_free_disk_gb}"
+    printf 'host_recommended_free_disk_gb=%s\n' "${host_recommended_free_disk_gb}"
     if [ "${include_application_data}" = 1 ]; then
         printf '%s\n' 'data_bundle=application-postgres'
         printf 'data_archive=%s\n' "${data_archive_name}"
@@ -479,6 +514,8 @@ fi
 cp "${quick_guide_path}" "${stage_dir}/RELEASE.md"
 cp "${deploy_guide_path}" "${stage_dir}/DEPLOY.md"
 cp "${installer_path}" "${stage_dir}/INSTALL.sh"
+cp "${host_doctor_path}" "${stage_dir}/HOST-CHECK.sh"
+cp "${checkout_bootstrap_path}" "${stage_dir}/BOOTSTRAP.sh"
 cp "${release_library_path}" "${stage_dir}/release-lib.sh"
 cp "${shell_runtime_library_path}" "${stage_dir}/shell-runtime-lib.sh"
 cp "${release_state_library_path}" "${stage_dir}/release-state-lib.sh"
@@ -498,7 +535,7 @@ set -- "$@" source-manifest.txt
 if [ "${source_identity_format}" = 2 ]; then
     set -- "$@" release-artifact.env
 fi
-set -- "$@" INSTALL.sh release-lib.sh shell-runtime-lib.sh release-state-lib.sh
+set -- "$@" INSTALL.sh HOST-CHECK.sh BOOTSTRAP.sh release-lib.sh shell-runtime-lib.sh release-state-lib.sh
 set -- "$@" RELEASE.md DEPLOY.md
 if [ "${include_gar_source}" = 1 ]; then
     set -- "$@" "${gar_source_manifest_name}"

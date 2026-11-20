@@ -15,7 +15,7 @@ prepared_root="${temporary_root}/prepared"
 mkdir -p \
     "${prepared_root}/app" \
     "${prepared_root}/docker/compose/prod" \
-    "${prepared_root}/config" \
+    "${prepared_root}/config/postgres" \
     "${prepared_root}/docs/deployment"
 cp "${project_root}/app/composer.lock" "${prepared_root}/app/composer.lock"
 cp "${project_root}/docker/compose/prod/compose.yaml" \
@@ -24,6 +24,8 @@ cp "${project_root}/docker/compose/prod/release.env" \
     "${prepared_root}/docker/compose/prod/release.env"
 cp "${project_root}/config/prod.secrets.env.example" \
     "${prepared_root}/config/prod.secrets.env.example"
+cp "${project_root}/config/postgres/prod.env" \
+    "${prepared_root}/config/postgres/prod.env"
 cp "${project_root}/docs/deployment/offline-release.md" \
     "${prepared_root}/docs/deployment/offline-release.md"
 cp "${project_root}/docs/deployment/release-deploy.md" \
@@ -371,11 +373,21 @@ DOCKER_PLATFORM=linux/amd64 \
     "${project_root}/docker/release/build-offline-archive.sh"
 tar -tf "${offline_archive}" | grep -Fxq 'release-artifact.env'
 tar -tf "${offline_archive}" | grep -Fxq 'INSTALL.sh'
+tar -tf "${offline_archive}" | grep -Fxq 'HOST-CHECK.sh'
+tar -tf "${offline_archive}" | grep -Fxq 'BOOTSTRAP.sh'
 tar -tf "${offline_archive}" | grep -Fxq 'release-lib.sh'
 tar -tf "${offline_archive}" | grep -Fxq 'shell-runtime-lib.sh'
 tar -tf "${offline_archive}" | grep -Fxq 'release-state-lib.sh'
 tar -tf "${offline_archive}" | grep -Fxq 'gar-source-manifest.txt'
 tar -tf "${offline_archive}" | grep -Fxq 'gar-full.zip'
+grep -Fq 'host_doctor=HOST-CHECK.sh' "${artifact_dir}/source-manifest.txt"
+grep -Fq 'checkout_bootstrap=BOOTSTRAP.sh' \
+    "${artifact_dir}/source-manifest.txt"
+grep -Fq 'host_capacity_profile=postgres-prod' \
+    "${artifact_dir}/source-manifest.txt"
+grep -Fq 'host_min_cpu=8' "${artifact_dir}/source-manifest.txt"
+grep -Fq 'host_min_memory_gb=32' "${artifact_dir}/source-manifest.txt"
+grep -Fq 'host_min_free_disk_gb=192' "${artifact_dir}/source-manifest.txt"
 grep -Fq 'gar_source_bundle=gar-full-xml' "${artifact_dir}/source-manifest.txt"
 grep -Fq "gar_source_archive_sha256=${gar_source_sha256}" \
     "${artifact_dir}/source-manifest.txt"

@@ -76,6 +76,13 @@ artifact могут быть включены независимо. `new-host-op
 сохраняет отдельный image/data lifecycle. Границы перечислены до команд в
 [offline runbook](docs/deployment/offline-release.md).
 
+Offline media не является образом ОС и не устанавливает Docker. Linux host,
+deployment user, Docker Engine/Compose и storage provisioned заранее;
+поставляемый в archive `HOST-CHECK.sh` до установки сверяет эти prerequisites,
+локальный Docker context, platform, scope и наличие выбранного backup/GAR
+data-path без изменения target. После установки `BOOTSTRAP.sh` атомарно создаёт
+detached checkout exact tag и его verified artifact directory.
+
 ## Как Появляются Данные
 
 ```text

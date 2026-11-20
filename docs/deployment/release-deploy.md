@@ -7,7 +7,10 @@ API keys.
 
 Требуются Linux, Git, Make, Docker Engine, Docker Compose `2.24.4+` и `ss` из
 пакета `iproute2`. Команды выполняются non-root deployment user с доступом к
-Docker.
+Docker. Для нового offline host сначала выполните versioned `HOST-CHECK.sh` из
+transport по [offline runbook](offline-release.md#установка-с-носителя): общий
+`deploy-doctor` требует уже установленный checkout и production secrets, а
+host doctor проверяет prerequisites и полноту media до установки.
 
 ## Проверить Цель До Любого Изменения
 

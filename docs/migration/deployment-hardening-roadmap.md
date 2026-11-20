@@ -1,7 +1,7 @@
 # Roadmap Усиления Release И Deployment
 
 - Статус: `Active`
-- Обновлено: `2026-11-19`
+- Обновлено: `2026-11-21`
 - Операторский контракт: [release-deploy.md](../deployment/release-deploy.md)
 - Производство релиза: [source-release.md](../deployment/source-release.md)
 - Offline transport: [offline-release.md](../deployment/offline-release.md)
@@ -41,6 +41,9 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 - detached OpenSSH signature verification реализована, но production assurance
   остаётся `integrity-only`, пока не утверждены owner/private-key custody,
   rotation/revocation, signer principal и независимый target trust provisioning.
+- offline transport проверяет заранее provisioned Linux/Docker host, но не
+  переносит distro-specific Docker/Compose packages и не устанавливает ОС;
+  такой bootstrap требует отдельной утверждённой platform/package policy.
 
 ## Порядок Реализации
 
@@ -53,6 +56,7 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 | H5 | Bounded health/business smoke и observation result | `Completed in main` |
 | H6 | Production-like recovery rehearsal и сохранённые RPO/RTO | `In progress; external gate pending` |
 | H7 | Shell runtime и строгий state contract | `Completed in main` |
+| H8 | Read-only offline host/media readiness | `Completed in main` |
 
 ## H1 — Manifest И Registry Publication
 
@@ -344,6 +348,31 @@ library и не разрешает path traversal либо отсутствую�
 новой версии файла, исходный state остаётся нетронутым, temporary files
 удаляются. Contract подтверждён `make release-check`; live build, push,
 deployment и recovery rehearsal в H7 не выполнялись.
+
+## H8 — Offline Host И Media Readiness
+
+- [x] Поставлять versioned `HOST-CHECK.sh` в каждом offline transport.
+- [x] Атомарно создавать checkout exact annotated tag через versioned
+  `BOOTSTRAP.sh`, не дублируя image tar на одном filesystem.
+- [x] Требовать явные scope и delivery intent до установки носителя.
+- [x] Связать complete new-host intent с application backup, raw GAR source
+  либо обоими независимыми data-path.
+- [x] Проверять Linux/platform, локальный Docker context, Engine, Compose
+  `2.24.4+`, `config --hash`, host commands и место в Docker root read-only.
+- [x] Переносить в manifest minimum/recommended CPU, RAM и disk из production
+  PostgreSQL profile и проверять minimum через фактический Docker daemon.
+- [x] Печатать границы: OpenSearch index перестраивается, Nominatim исключён,
+  OS/Docker packages не входят в transport.
+- [x] Contract test-ом отклонять scope/context/version/intent mismatch без
+  Docker mutation.
+
+H8 отделяет cryptographic/manifest verification transport от готовности
+чистого target. `status=ready` доказывает согласованность host prerequisites и
+состава конкретного media с выбранным intent, но не является capacity plan для
+роста PostgreSQL и не устанавливает host runtime. Следующий возможный slice
+требует сначала выбрать поддерживаемую ОС, package repository snapshot и
+политику обновления Docker; без этого универсальный «offline installer ОС» был
+бы непроверяемым обещанием.
 
 ## Общий Completion Gate
 

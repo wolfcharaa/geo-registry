@@ -11,8 +11,8 @@ non-root deployment user на заранее выбранном Docker context �
 | Новый сервер, есть проверенный application PostgreSQL backup | registry либо offline media | [Новый сервер с backup](deploy-with-backup.md) | restore, GAR gates и HTTP smoke прошли |
 | Новый сервер, backup нет | доступ к официальным источникам и registry | [Наполнение из источников](deploy-from-sources.md) | import, `address_search`, backup результата и smoke прошли |
 | Существующий managed deployment обновляется | registry либо `app-update` media | [Update в общем release runbook](release-deploy.md#обновить-существующий-managed-deployment) | exact image, migration/data gate и smoke записаны в evidence |
-| Полностью изолированный новый core host | `new-host-core` media | [Offline release](offline-release.md), затем restore backup либо fresh GAR import | application/PostgreSQL images и выбранный data artifact проверены локально, smoke прошёл |
-| Изолированный host с OpenSearch projection | `new-host-opensearch` media | [Offline release](offline-release.md), затем `make data-opensearch` | три image identity проверены, индекс перестроен из PostgreSQL |
+| Полностью изолированный новый core host | `new-host-core` media | [Offline release](offline-release.md), затем restore backup либо fresh GAR import | `HOST-CHECK.sh` подтвердил host/media intent, application/PostgreSQL images и выбранный data artifact проверены локально, smoke прошёл |
+| Изолированный host с OpenSearch projection | `new-host-opensearch` media | [Offline release](offline-release.md), затем `make data-opensearch` | `HOST-CHECK.sh` подтвердил три image и data-path, индекс перестроен из PostgreSQL |
 | Нужен production reverse geocode | отдельный Nominatim stack | [Nominatim lifecycle](nominatim-lifecycle.md) | exact image/PBF или backup identity, `/status`, reverse smoke и rollback branch доказаны |
 | Нужно произвести release artifact | connected producer | [Source release](source-release.md) | tag OID, image digest/ID, platform и config revision связаны |
 | Нужно записать release на флешку/диск | producer с Docker и готовыми images | [Offline release](offline-release.md) | flat archive, checksum/signature sidecars, Git bundle и manifest проверены |
@@ -27,7 +27,7 @@ backup; `deploy-update` требует существующий managed deployme
 | Artifact | Содержит | Не содержит | Когда выбирать |
 | --- | --- | --- | --- |
 | Git tag/source checkout | source, Compose, scripts, docs, locked package metadata | images, data, secrets | connected build/deploy или review |
-| Offline `app-update` | Git bundle, application image, manifests, bootstrap installer, `RELEASE.md`, `DEPLOY.md` | PostgreSQL image, data, OpenSearch, Nominatim | update host, где support images уже доступны |
+| Offline `app-update` | Git bundle, application image, manifests, installer/host doctor/checkout bootstrap, `RELEASE.md`, `DEPLOY.md` | PostgreSQL image, data, OpenSearch, Nominatim | update host, где support images уже доступны |
 | Offline `new-host-core` | всё из `app-update` + exact PostgreSQL image | application data по умолчанию, OpenSearch, Nominatim | новый host без registry |
 | Offline `new-host-opensearch` | всё из `new-host-core` + exact OpenSearch image | application data по умолчанию, OpenSearch index, Nominatim | новый изолированный host с перестраиваемой fuzzy-проекцией |
 | Backup-data `new-host-core` | core images + verified application PostgreSQL backup | raw GAR XML, OpenSearch index, Nominatim database | физический перенос уже наполненного core service |
@@ -40,6 +40,13 @@ backup; `deploy-update` требует существующий managed deployme
 `new-host-opensearch`. Ни один вариант не переносит optional integrations.
 OpenSearch после restore/import перестраивается из `address_search`, если его
 image уже доступен target.
+
+Offline archive не устанавливает Linux, Docker/Compose и host packages. Эти
+prerequisites provisioned заранее; versioned `HOST-CHECK.sh` проверяет их,
+локальный Docker context, platform, media scope и выбранный data intent до
+установки или `docker load`. После установки versioned `BOOTSTRAP.sh` атомарно
+создаёт exact-tag checkout и связывает с ним проверенный image payload без
+обязательной второй физической копии на одном filesystem.
 
 ## Общий Lifecycle
 
