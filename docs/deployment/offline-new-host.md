@@ -8,10 +8,10 @@
 Runbook не устанавливает ОС или Docker, не включает Nominatim и не разрешает
 restore поверх существующей database. Target заранее имеет утверждённые Linux
 `ID`/`VERSION_ID`, Docker Engine, Compose `2.24.4+`, deployment user, local
-Docker context, storage, secrets и независимо provisioned `allowed_signers`.
-До подключения release media этот trust anchor должен пройти
+Docker context, storage, secrets и независимо provisioned release/media
+`allowed_signers`. До подключения release media оба trust anchors должны пройти
 [offline trust doctor](offline-signing-trust.md#3-доказать-exact-trust-set) с
-fingerprint, полученным по отдельному административному каналу.
+fingerprints, полученными по отдельному административному каналу.
 
 ## 1. Выбрать Ровно Один Результат
 

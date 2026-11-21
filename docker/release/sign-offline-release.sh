@@ -16,19 +16,29 @@ if [ "$(id -u)" -eq 0 ] || [ -n "${SUDO_USER:-}" ]; then
 fi
 
 checksum_path=${OFFLINE_CHECKSUM_PATH:-}
-signing_key_input=${OFFLINE_SIGNING_KEY:-}
-signer_identity=${OFFLINE_SIGNER_IDENTITY:-}
+legacy_signing_key_input=${OFFLINE_SIGNING_KEY:-}
+legacy_signer_identity=${OFFLINE_SIGNER_IDENTITY:-}
+signing_key_input=${OFFLINE_RELEASE_SIGNING_KEY:-${legacy_signing_key_input}}
+signer_identity=${OFFLINE_RELEASE_SIGNER_IDENTITY:-${legacy_signer_identity}}
+[ -z "${OFFLINE_RELEASE_SIGNING_KEY:-}" ] \
+    || [ -z "${legacy_signing_key_input}" ] \
+    || [ "${OFFLINE_RELEASE_SIGNING_KEY}" = "${legacy_signing_key_input}" ] \
+    || release_fail 'conflicting offline release signing keys were provided'
+[ -z "${OFFLINE_RELEASE_SIGNER_IDENTITY:-}" ] \
+    || [ -z "${legacy_signer_identity}" ] \
+    || [ "${OFFLINE_RELEASE_SIGNER_IDENTITY}" = "${legacy_signer_identity}" ] \
+    || release_fail 'conflicting offline release signer identities were provided'
 case "${checksum_path}" in
     /*) ;;
     *) release_fail "OFFLINE_CHECKSUM_PATH must be an absolute path" ;;
 esac
 case "${signing_key_input}" in
     /*) ;;
-    *) release_fail "OFFLINE_SIGNING_KEY must be an absolute path" ;;
+    *) release_fail "OFFLINE_RELEASE_SIGNING_KEY must be an absolute path" ;;
 esac
 case "${signer_identity}" in
     ''|*[!0-9A-Za-z._@+-]*)
-        release_fail "OFFLINE_SIGNER_IDENTITY must use a safe non-empty principal"
+        release_fail "OFFLINE_RELEASE_SIGNER_IDENTITY must use a safe non-empty principal"
         ;;
 esac
 release_require_file "${checksum_path}"

@@ -153,8 +153,8 @@ printf '%s %s\n' "${signer_identity}" "$(cat "${signing_key}.pub")" \
     > "${allowed_signers_path}"
 sign_output=$(
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
-    OFFLINE_SIGNING_KEY="${signing_key}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_RELEASE_SIGNING_KEY="${signing_key}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${signer_identity}" \
         "${project_root}/docker/release/sign-offline-release.sh"
 )
 signature_path="${checksum_path}.sig"
@@ -189,6 +189,21 @@ signed_dry_run_output=$(
     OFFLINE_ARCHIVE_PATH="${archive_path}" \
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
     OFFLINE_SIGNATURE_PATH="${signature_path}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_REQUIRE_SIGNATURE=1 \
+    RELEASE_INSTALL_ROOT="${install_root}" \
+    RELEASE_INSTALL_RESERVE_GB=0 \
+    OFFLINE_INSTALL_DRY_RUN=1 \
+        "${installer_path}"
+)
+printf '%s\n' "${signed_dry_run_output}" \
+    | grep -Fq 'Transport assurance: publisher-authenticated'
+
+legacy_trust_output=$(
+    OFFLINE_ARCHIVE_PATH="${archive_path}" \
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNATURE_PATH="${signature_path}" \
     OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
     OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
     OFFLINE_REQUIRE_SIGNATURE=1 \
@@ -197,7 +212,7 @@ signed_dry_run_output=$(
     OFFLINE_INSTALL_DRY_RUN=1 \
         "${installer_path}"
 )
-printf '%s\n' "${signed_dry_run_output}" \
+printf '%s\n' "${legacy_trust_output}" \
     | grep -Fq 'Transport assurance: publisher-authenticated'
 
 wrong_signing_key="${temporary_root}/wrong-signing-key"
@@ -210,8 +225,8 @@ if wrong_signer_output=$(
     OFFLINE_ARCHIVE_PATH="${archive_path}" \
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
     OFFLINE_SIGNATURE_PATH="${signature_path}" \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${wrong_allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${wrong_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${signer_identity}" \
     OFFLINE_REQUIRE_SIGNATURE=1 \
     RELEASE_INSTALL_ROOT="${install_root}" \
     RELEASE_INSTALL_RESERVE_GB=0 \
@@ -265,8 +280,8 @@ install_output=$(
     OFFLINE_ARCHIVE_PATH="${archive_path}" \
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
     OFFLINE_SIGNATURE_PATH="${signature_path}" \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${signer_identity}" \
     OFFLINE_REQUIRE_SIGNATURE=1 \
     RELEASE_INSTALL_ROOT="${install_root}" \
     RELEASE_INSTALL_RESERVE_GB=0 \
@@ -284,8 +299,8 @@ if repeated_output=$(
     OFFLINE_ARCHIVE_PATH="${archive_path}" \
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
     OFFLINE_SIGNATURE_PATH="${signature_path}" \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${allowed_signers_path}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${signer_identity}" \
     OFFLINE_REQUIRE_SIGNATURE=1 \
     RELEASE_INSTALL_ROOT="${install_root}" \
     RELEASE_INSTALL_RESERVE_GB=0 \

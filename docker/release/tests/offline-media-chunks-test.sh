@@ -23,15 +23,23 @@ archive_sha256=$(sha256sum "${archive_path}" | awk '{print $1}')
 checksum_path="${archive_path}.sha256"
 printf '%s  %s\n' "${archive_sha256}" "${archive_name}" > "${checksum_path}"
 
-signing_key="${temporary_root}/signing-key"
-allowed_signers="${temporary_root}/allowed-signers"
-signer_identity=geo-registry-release
-ssh-keygen -q -t ed25519 -N '' -C offline-media-test -f "${signing_key}"
-printf '%s %s\n' "${signer_identity}" "$(cat "${signing_key}.pub")" \
-    > "${allowed_signers}"
+release_signing_key="${temporary_root}/release-signing-key"
+release_allowed_signers="${temporary_root}/release-allowed-signers"
+release_signer_identity=geo-registry-release
+media_signing_key="${temporary_root}/media-signing-key"
+media_allowed_signers="${temporary_root}/media-allowed-signers"
+media_signer_identity=geo-registry-media
+ssh-keygen -q -t ed25519 -N '' -C offline-release-test \
+    -f "${release_signing_key}"
+ssh-keygen -q -t ed25519 -N '' -C offline-media-test \
+    -f "${media_signing_key}"
+printf '%s %s\n' "${release_signer_identity}" \
+    "$(cat "${release_signing_key}.pub")" > "${release_allowed_signers}"
+printf '%s %s\n' "${media_signer_identity}" \
+    "$(cat "${media_signing_key}.pub")" > "${media_allowed_signers}"
 OFFLINE_CHECKSUM_PATH="${checksum_path}" \
-OFFLINE_SIGNING_KEY="${signing_key}" \
-OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+OFFLINE_RELEASE_SIGNING_KEY="${release_signing_key}" \
+OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
     "${project_root}/docker/release/sign-offline-release.sh" >/dev/null
 
 unsigned_media_root="${temporary_root}/unsigned-media"
@@ -52,6 +60,53 @@ fi
 printf '%s\n' "${unsigned_media_output}" \
     | grep -Fq 'OFFLINE_MEDIA_SIGNING_KEY must be an absolute path'
 
+single_identity_media_root="${temporary_root}/single-identity-media"
+mkdir -p "${single_identity_media_root}"
+if single_identity_output=$(
+    OFFLINE_ARCHIVE_PATH="${archive_path}" \
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNATURE_PATH="${checksum_path}.sig" \
+    OFFLINE_MEDIA_ROOT="${single_identity_media_root}" \
+    OFFLINE_MEDIA_CHUNK_SIZE_BYTES=10 \
+    OFFLINE_MEDIA_RESERVE_GB=0 \
+    OFFLINE_MEDIA_REQUIRE_SIGNATURE=1 \
+    OFFLINE_MEDIA_SIGNING_KEY="${media_signing_key}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${release_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
+        "${project_root}/docker/release/build-offline-media.sh" 2>&1
+); then
+    echo 'Offline media chunks test failed: one signer identity was accepted for both roles.' >&2
+    exit 1
+fi
+printf '%s\n' "${single_identity_output}" \
+    | grep -Fq 'release and media signer identities must be distinct'
+
+wrong_producer_trust="${temporary_root}/wrong-producer-release-trust"
+wrong_producer_media_root="${temporary_root}/wrong-producer-media"
+printf '%s %s\n' "${release_signer_identity}" \
+    "$(cat "${media_signing_key}.pub")" > "${wrong_producer_trust}"
+mkdir -p "${wrong_producer_media_root}"
+if wrong_producer_output=$(
+    OFFLINE_ARCHIVE_PATH="${archive_path}" \
+    OFFLINE_CHECKSUM_PATH="${checksum_path}" \
+    OFFLINE_SIGNATURE_PATH="${checksum_path}.sig" \
+    OFFLINE_MEDIA_ROOT="${wrong_producer_media_root}" \
+    OFFLINE_MEDIA_CHUNK_SIZE_BYTES=10 \
+    OFFLINE_MEDIA_RESERVE_GB=0 \
+    OFFLINE_MEDIA_REQUIRE_SIGNATURE=1 \
+    OFFLINE_MEDIA_SIGNING_KEY="${media_signing_key}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${wrong_producer_trust}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
+        "${project_root}/docker/release/build-offline-media.sh" 2>&1
+); then
+    echo 'Offline media chunks test failed: producer accepted an untrusted outer signer.' >&2
+    exit 1
+fi
+printf '%s\n' "${wrong_producer_output}" \
+    | grep -Fq 'signature verification failed before media construction'
+
 build_output=$(
     OFFLINE_ARCHIVE_PATH="${archive_path}" \
     OFFLINE_CHECKSUM_PATH="${checksum_path}" \
@@ -60,8 +115,10 @@ build_output=$(
     OFFLINE_MEDIA_CHUNK_SIZE_BYTES=10 \
     OFFLINE_MEDIA_RESERVE_GB=0 \
     OFFLINE_MEDIA_REQUIRE_SIGNATURE=1 \
-    OFFLINE_MEDIA_SIGNING_KEY="${signing_key}" \
-    OFFLINE_MEDIA_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_SIGNING_KEY="${media_signing_key}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         "${project_root}/docker/release/build-offline-media.sh"
 )
 printf '%s\n' "${build_output}" \
@@ -76,16 +133,20 @@ media_directory="${media_root}/${archive_name%.tar}-media"
 [ ! -f "${media_directory}/${archive_name}" ]
 [ "$(find "${media_directory}" -maxdepth 1 -type f \
     -name "${archive_name}.part-*" | wc -l | tr -d '[:space:]')" -gt 1 ]
-grep -Fq 'media_manifest_format=1' "${media_directory}/media-manifest.txt"
+grep -Fq 'media_manifest_format=2' "${media_directory}/media-manifest.txt"
 grep -Fq "archive_sha256=${archive_sha256}" \
     "${media_directory}/media-manifest.txt"
 grep -Fq "signature=${archive_name}.sha256.sig" \
     "${media_directory}/media-manifest.txt"
+grep -Fq "media_signer_identity=${media_signer_identity}" \
+    "${media_directory}/media-manifest.txt"
+grep -Fq "release_signer_identity=${release_signer_identity}" \
+    "${media_directory}/media-manifest.txt"
 grep -Fq 'assurance=publisher-authenticated-media' \
     "${media_directory}/media-manifest.txt"
 
-ssh-keygen -Y verify -f "${allowed_signers}" \
-    -I "${signer_identity}" -n geo-registry-offline-media \
+ssh-keygen -Y verify -f "${media_allowed_signers}" \
+    -I "${media_signer_identity}" -n geo-registry-offline-media \
     -s "${media_directory}/media-manifest.txt.sig" \
     < "${media_directory}/media-manifest.txt" >/dev/null 2>&1
 tooling_checksums_sha256=$(awk -F= \
@@ -104,14 +165,55 @@ dry_run_output=$(
     OFFLINE_ASSEMBLY_RESERVE_GB=0 \
     OFFLINE_ASSEMBLY_DRY_RUN=1 \
     OFFLINE_REQUIRE_SIGNATURE=1 \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         sh "${media_directory}/ASSEMBLE.sh"
 )
 printf '%s\n' "${dry_run_output}" \
     | grep -Fq 'Offline media verified; dry-run assembles no archive.'
 printf '%s\n' "${dry_run_output}" \
     | grep -Fq 'Transport assurance: publisher-authenticated'
+
+if conflated_trust_output=$(
+    OFFLINE_MEDIA_DIR="${media_directory}" \
+    OFFLINE_ASSEMBLY_ROOT="${assembly_root}" \
+    OFFLINE_ASSEMBLY_RESERVE_GB=0 \
+    OFFLINE_ASSEMBLY_DRY_RUN=1 \
+    OFFLINE_REQUIRE_SIGNATURE=1 \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
+        sh "${media_directory}/ASSEMBLE.sh" 2>&1
+); then
+    echo 'Offline media chunks test failed: one trust file was accepted for both roles.' >&2
+    exit 1
+fi
+printf '%s\n' "${conflated_trust_output}" \
+    | grep -Fq 'release and media trust files must be distinct'
+
+wrong_release_allowed_signers="${temporary_root}/wrong-release-allowed-signers"
+printf '%s %s\n' "${release_signer_identity}" \
+    "$(cat "${media_signing_key}.pub")" > "${wrong_release_allowed_signers}"
+if wrong_release_key_output=$(
+    OFFLINE_MEDIA_DIR="${media_directory}" \
+    OFFLINE_ASSEMBLY_ROOT="${assembly_root}" \
+    OFFLINE_ASSEMBLY_RESERVE_GB=0 \
+    OFFLINE_ASSEMBLY_DRY_RUN=1 \
+    OFFLINE_REQUIRE_SIGNATURE=1 \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${wrong_release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
+        sh "${media_directory}/ASSEMBLE.sh" 2>&1
+); then
+    echo 'Offline media chunks test failed: the media key was accepted as a release key.' >&2
+    exit 1
+fi
+printf '%s\n' "${wrong_release_key_output}" \
+    | grep -Fq 'checksum publisher signature verification failed'
 
 if downgrade_output=$(
     OFFLINE_MEDIA_DIR="${media_directory}" \
@@ -124,7 +226,7 @@ if downgrade_output=$(
     exit 1
 fi
 printf '%s\n' "${downgrade_output}" \
-    | grep -Fq 'OFFLINE_ALLOWED_SIGNERS_PATH must be an absolute path'
+    | grep -Fq 'OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH must be an absolute path'
 
 tampered_manifest_media="${temporary_root}/tampered-manifest-media"
 tampered_manifest_assembly="${temporary_root}/tampered-manifest-assembly"
@@ -137,8 +239,10 @@ if tampered_manifest_output=$(
     OFFLINE_ASSEMBLY_RESERVE_GB=0 \
     OFFLINE_ASSEMBLY_DRY_RUN=1 \
     OFFLINE_REQUIRE_SIGNATURE=1 \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         sh "${tampered_manifest_media}/ASSEMBLE.sh" 2>&1
 ); then
     echo 'Offline media chunks test failed: tampered media manifest was accepted.' >&2
@@ -152,8 +256,10 @@ assembly_output=$(
     OFFLINE_ASSEMBLY_ROOT="${assembly_root}" \
     OFFLINE_ASSEMBLY_RESERVE_GB=0 \
     OFFLINE_REQUIRE_SIGNATURE=1 \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         sh "${media_directory}/ASSEMBLE.sh"
 )
 printf '%s\n' "${assembly_output}" | grep -Fq 'Offline archive assembled:'
@@ -167,8 +273,10 @@ if repeated_output=$(
     OFFLINE_ASSEMBLY_ROOT="${assembly_root}" \
     OFFLINE_ASSEMBLY_RESERVE_GB=0 \
     OFFLINE_REQUIRE_SIGNATURE=1 \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         sh "${media_directory}/ASSEMBLE.sh" 2>&1
 ); then
     echo 'Offline media chunks test failed: existing assembly was overwritten.' >&2
@@ -189,8 +297,10 @@ if tampered_output=$(
     OFFLINE_ASSEMBLY_RESERVE_GB=0 \
     OFFLINE_ASSEMBLY_DRY_RUN=1 \
     OFFLINE_REQUIRE_SIGNATURE=1 \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         sh "${tampered_media}/ASSEMBLE.sh" 2>&1
 ); then
     echo 'Offline media chunks test failed: tampered chunk was accepted.' >&2
@@ -209,8 +319,10 @@ if tampered_tooling_output=$(
     OFFLINE_ASSEMBLY_RESERVE_GB=0 \
     OFFLINE_ASSEMBLY_DRY_RUN=1 \
     OFFLINE_REQUIRE_SIGNATURE=1 \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         sh "${tampered_tooling_media}/ASSEMBLE.sh" 2>&1
 ); then
     echo 'Offline media chunks test failed: tampered tooling was accepted.' >&2
@@ -230,8 +342,10 @@ if unexpected_output=$(
     OFFLINE_ASSEMBLY_RESERVE_GB=0 \
     OFFLINE_ASSEMBLY_DRY_RUN=1 \
     OFFLINE_REQUIRE_SIGNATURE=1 \
-    OFFLINE_ALLOWED_SIGNERS_PATH="${allowed_signers}" \
-    OFFLINE_SIGNER_IDENTITY="${signer_identity}" \
+    OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH="${media_allowed_signers}" \
+    OFFLINE_MEDIA_SIGNER_IDENTITY="${media_signer_identity}" \
+    OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${release_allowed_signers}" \
+    OFFLINE_RELEASE_SIGNER_IDENTITY="${release_signer_identity}" \
         sh "${unexpected_media}/ASSEMBLE.sh" 2>&1
 ); then
     echo 'Offline media chunks test failed: unexpected media file was accepted.' >&2

@@ -62,23 +62,23 @@ manifest_path="${media_directory}/media-manifest.txt"
 media_signature_path="${media_directory}/media-manifest.txt.sig"
 media_require_regular_file "${manifest_path}"
 media_require_regular_file "${media_signature_path}"
-allowed_signers_path=${OFFLINE_ALLOWED_SIGNERS_PATH:-}
-signer_identity=${OFFLINE_SIGNER_IDENTITY:-}
-case "${allowed_signers_path}" in
+media_allowed_signers_path=${OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH:-}
+media_signer_identity=${OFFLINE_MEDIA_SIGNER_IDENTITY:-}
+case "${media_allowed_signers_path}" in
     /*) ;;
-    *) release_fail 'OFFLINE_ALLOWED_SIGNERS_PATH must be an absolute path' ;;
+    *) release_fail 'OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH must be an absolute path' ;;
 esac
-case "${signer_identity}" in
+case "${media_signer_identity}" in
     ''|*[!0-9A-Za-z._@+-]*)
-        release_fail 'OFFLINE_SIGNER_IDENTITY must use a safe non-empty principal'
+        release_fail 'OFFLINE_MEDIA_SIGNER_IDENTITY must use a safe non-empty principal'
         ;;
 esac
-release_require_file "${allowed_signers_path}"
-ssh-keygen -Y verify -f "${allowed_signers_path}" \
-    -I "${signer_identity}" -n geo-registry-offline-media \
+release_require_file "${media_allowed_signers_path}"
+ssh-keygen -Y verify -f "${media_allowed_signers_path}" \
+    -I "${media_signer_identity}" -n geo-registry-offline-media \
     -s "${media_signature_path}" < "${manifest_path}" >/dev/null 2>&1 \
     || release_fail 'offline media manifest publisher signature verification failed'
-[ "$(release_manifest_value media_manifest_format "${manifest_path}" || true)" = 1 ] \
+[ "$(release_manifest_value media_manifest_format "${manifest_path}" || true)" = 2 ] \
     || release_fail 'unsupported offline media manifest format'
 [ "$(release_manifest_value assurance "${manifest_path}" || true)" = \
     publisher-authenticated-media ] \
@@ -87,7 +87,7 @@ ssh-keygen -Y verify -f "${allowed_signers_path}" \
     media-manifest.txt.sig ] \
     || release_fail 'offline media manifest signature name is invalid'
 [ "$(release_manifest_value media_signer_identity "${manifest_path}" || true)" = \
-    "${signer_identity}" ] \
+    "${media_signer_identity}" ] \
     || release_fail 'offline media signer identity does not match trusted principal'
 
 tooling_checksums_name=$(release_manifest_value tooling_checksums \
@@ -164,13 +164,34 @@ case "${signature_name}" in
 esac
 transport_assurance=media-publisher-authenticated
 if [ -n "${signature_path}" ]; then
-    ssh-keygen -Y verify -f "${allowed_signers_path}" \
-        -I "${signer_identity}" -n geo-registry-offline-release \
+    release_allowed_signers_path=${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH:-}
+    release_signer_identity=${OFFLINE_RELEASE_SIGNER_IDENTITY:-}
+    case "${release_allowed_signers_path}" in
+        /*) ;;
+        *) release_fail 'OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH must be an absolute path' ;;
+    esac
+    case "${release_signer_identity}" in
+        ''|*[!0-9A-Za-z._@+-]*)
+            release_fail 'OFFLINE_RELEASE_SIGNER_IDENTITY must use a safe non-empty principal'
+            ;;
+    esac
+    [ "${release_allowed_signers_path}" != "${media_allowed_signers_path}" ] \
+        || release_fail 'offline release and media trust files must be distinct'
+    [ "${release_signer_identity}" != "${media_signer_identity}" ] \
+        || release_fail 'offline release and media signer identities must be distinct'
+    release_require_file "${release_allowed_signers_path}"
+    [ "$(release_manifest_value release_signer_identity "${manifest_path}" || true)" = \
+        "${release_signer_identity}" ] \
+        || release_fail 'offline release signer identity does not match signed media manifest'
+    ssh-keygen -Y verify -f "${release_allowed_signers_path}" \
+        -I "${release_signer_identity}" -n geo-registry-offline-release \
         -s "${signature_path}" < "${checksum_path}" >/dev/null 2>&1 \
         || release_fail 'offline checksum publisher signature verification failed'
     transport_assurance=publisher-authenticated
 elif [ "${require_signature}" = 1 ]; then
     release_fail 'offline publisher signature is required but absent from media'
+elif [ "$(release_manifest_value release_signer_identity "${manifest_path}" || true)" != none ]; then
+    release_fail 'unsigned outer release has an invalid signer identity'
 fi
 
 chunk_size=$(release_manifest_value chunk_size "${manifest_path}" || true)

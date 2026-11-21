@@ -354,8 +354,8 @@ sha256sum --check release-geo-registry-v1.0.0-app-update-offline.tar.sha256
 export OFFLINE_ARCHIVE_PATH="$PWD/release-geo-registry-v1.0.0-app-update-offline.tar"
 make sign-offline-release \
   OFFLINE_CHECKSUM_PATH="${OFFLINE_ARCHIVE_PATH}.sha256" \
-  OFFLINE_SIGNING_KEY=/srv/release-keys/geo-registry-offline-ed25519 \
-  OFFLINE_SIGNER_IDENTITY=geo-registry-release
+  OFFLINE_RELEASE_SIGNING_KEY=/srv/release-keys/geo-registry-release-ed25519 \
+  OFFLINE_RELEASE_SIGNER_IDENTITY=geo-registry-release
 ```
 
 Команда повторно хеширует archive, атомарно создаёт
@@ -374,8 +374,8 @@ directory с `ASSEMBLE.sh`. Outer signature в namespace
 `geo-registry-offline-release` продолжает защищать исходный checksum. Отдельная
 подпись `media-manifest.txt` в namespace `geo-registry-offline-media` связывает
 chunks, sidecars, `ASSEMBLE.sh`, его libraries и копию этого runbook. Оба
-контракта используют заранее утверждённый principal, но являются разными
-подписываемыми объектами.
+контракта используют разные заранее утверждённые principals, keys и target
+trust files. Это не позволяет media signing key авторизовать outer release.
 
 Смонтируйте носитель и создайте на нём новый directory. Существующий результат
 не перезаписывается:
@@ -389,37 +389,48 @@ make release-media \
   OFFLINE_MEDIA_CHUNK_SIZE_BYTES=2000000000 \
   OFFLINE_MEDIA_RESERVE_GB=1 \
   OFFLINE_MEDIA_REQUIRE_SIGNATURE=1 \
-  OFFLINE_MEDIA_SIGNING_KEY=/srv/release-keys/geo-registry-offline-ed25519 \
-  OFFLINE_MEDIA_SIGNER_IDENTITY=geo-registry-release
+  OFFLINE_MEDIA_SIGNING_KEY=/srv/release-keys/geo-registry-media-ed25519 \
+  OFFLINE_MEDIA_SIGNER_IDENTITY=geo-registry-media \
+  OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH=/srv/release-keys/geo-registry-release-allowed-signers \
+  OFFLINE_RELEASE_SIGNER_IDENTITY=geo-registry-release
 ```
+
+Producer до split проверяет outer signature через release trust file и только
+после этого записывает `release_signer_identity` в подписанный media manifest.
+Этот public-only producer trust file содержит ту же утверждённую пару
+`geo-registry-release`/public key, что и target release trust anchor, но не
+является private signing key.
 
 Результат — directory
 `release-geo-registry-v1.0.0-new-host-core-offline-media` с chunks,
 `media-manifest.txt`, его detached signature, `media-tooling.sha256`,
-checksum/signature sidecars, `MEDIA.md` и versioned assembler. Private key и
-`allowed_signers` на носитель не копируются. Signing key обязателен, должен
-находиться вне Git checkout и используется только на producer. После команды
+checksum/signature sidecars, `MEDIA.md` и versioned assembler. Private keys и
+`allowed_signers` на носитель не копируются. Media signing key обязателен и
+остаётся вне Git checkout; release private key на этой фазе уже не нужен,
+проверяется его detached signature через public trust file. После команды
 обязательно выполните штатный unmount/eject ОС; успешный `mv` сам по себе не
 доказывает, что removable media безопасно извлечён. Media tooling запускается
 через `sh` и не зависит от Unix executable bit, которого у FAT32 нет.
 
 На target нельзя сразу запускать `ASSEMBLE.sh` с недоверенного носителя. Сначала
 штатными tools target проверьте подпись media manifest, затем связанный с ней
-checksum-файл всего исполняемого tooling. `allowed_signers` уже должен
+checksum-файл всего исполняемого tooling. Оба `allowed_signers` уже должны
 находиться на target, пройти
-[trust doctor](offline-signing-trust.md#3-доказать-exact-trust-set) и не должен
+[trust doctor](offline-signing-trust.md#3-доказать-exact-trust-set) и не должны
 доставляться этим же носителем:
 
 ```shell
 export OFFLINE_MEDIA_DIR=/media/geo-registry-usb/release-geo-registry-v1.0.0-new-host-core-offline-media
 export OFFLINE_ASSEMBLY_ROOT=/srv/incoming/geo-registry
-export OFFLINE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-allowed-signers
-export OFFLINE_SIGNER_IDENTITY=geo-registry-release
+export OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-media-allowed-signers
+export OFFLINE_MEDIA_SIGNER_IDENTITY=geo-registry-media
+export OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-release-allowed-signers
+export OFFLINE_RELEASE_SIGNER_IDENTITY=geo-registry-release
 mkdir -p "${OFFLINE_ASSEMBLY_ROOT}"
 
 ssh-keygen -Y verify \
-  -f "${OFFLINE_ALLOWED_SIGNERS_PATH}" \
-  -I "${OFFLINE_SIGNER_IDENTITY}" \
+  -f "${OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH}" \
+  -I "${OFFLINE_MEDIA_SIGNER_IDENTITY}" \
   -n geo-registry-offline-media \
   -s "${OFFLINE_MEDIA_DIR}/media-manifest.txt.sig" \
   < "${OFFLINE_MEDIA_DIR}/media-manifest.txt"
@@ -465,9 +476,9 @@ archive со штатными sidecars.
 
 Используйте либо напрямую перенесённые `.tar`, `.tar.sha256` и `.tar.sha256.sig`,
 либо три файла из атомарно опубликованного assembly directory выше.
-`allowed_signers` должен уже находиться на target и не должен устанавливаться с
-этого же носителя. Его строка связывает утверждённый principal с public key,
-например `geo-registry-release ssh-ed25519 AAAA...`.
+Release `allowed_signers` должен уже находиться на target и не должен
+устанавливаться с этого же носителя. Его строка связывает только
+`geo-registry-release` с release public key; media trust хранится отдельно.
 
 До извлечения и запуска versioned installer проверьте signature, затем внешний
 checksum:
@@ -477,12 +488,12 @@ cd /media/geo-registry
 export OFFLINE_ARCHIVE_PATH="$PWD/release-geo-registry-v1.0.0-app-update-offline.tar"
 export OFFLINE_CHECKSUM_PATH="${OFFLINE_ARCHIVE_PATH}.sha256"
 export OFFLINE_SIGNATURE_PATH="${OFFLINE_CHECKSUM_PATH}.sig"
-export OFFLINE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-allowed-signers
-export OFFLINE_SIGNER_IDENTITY=geo-registry-release
+export OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-release-allowed-signers
+export OFFLINE_RELEASE_SIGNER_IDENTITY=geo-registry-release
 
 ssh-keygen -Y verify \
-  -f "${OFFLINE_ALLOWED_SIGNERS_PATH}" \
-  -I "${OFFLINE_SIGNER_IDENTITY}" \
+  -f "${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH}" \
+  -I "${OFFLINE_RELEASE_SIGNER_IDENTITY}" \
   -n geo-registry-offline-release \
   -s "${OFFLINE_SIGNATURE_PATH}" < "${OFFLINE_CHECKSUM_PATH}"
 sha256sum --check "${OFFLINE_CHECKSUM_PATH}"
@@ -534,8 +545,8 @@ mkdir -p /srv/releases/geo-registry
 OFFLINE_ARCHIVE_PATH="${OFFLINE_ARCHIVE_PATH}" \
 OFFLINE_CHECKSUM_PATH="${OFFLINE_CHECKSUM_PATH}" \
 OFFLINE_SIGNATURE_PATH="${OFFLINE_SIGNATURE_PATH}" \
-OFFLINE_ALLOWED_SIGNERS_PATH="${OFFLINE_ALLOWED_SIGNERS_PATH}" \
-OFFLINE_SIGNER_IDENTITY="${OFFLINE_SIGNER_IDENTITY}" \
+OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH}" \
+OFFLINE_RELEASE_SIGNER_IDENTITY="${OFFLINE_RELEASE_SIGNER_IDENTITY}" \
 OFFLINE_REQUIRE_SIGNATURE=1 \
 RELEASE_INSTALL_ROOT=/srv/releases/geo-registry \
 RELEASE_INSTALL_RESERVE_GB=1 \
@@ -552,8 +563,8 @@ OFFLINE_INSTALL_DRY_RUN=1 \
 OFFLINE_ARCHIVE_PATH="${OFFLINE_ARCHIVE_PATH}" \
 OFFLINE_CHECKSUM_PATH="${OFFLINE_CHECKSUM_PATH}" \
 OFFLINE_SIGNATURE_PATH="${OFFLINE_SIGNATURE_PATH}" \
-OFFLINE_ALLOWED_SIGNERS_PATH="${OFFLINE_ALLOWED_SIGNERS_PATH}" \
-OFFLINE_SIGNER_IDENTITY="${OFFLINE_SIGNER_IDENTITY}" \
+OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH="${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH}" \
+OFFLINE_RELEASE_SIGNER_IDENTITY="${OFFLINE_RELEASE_SIGNER_IDENTITY}" \
 OFFLINE_REQUIRE_SIGNATURE=1 \
 RELEASE_INSTALL_ROOT=/srv/releases/geo-registry \
 RELEASE_INSTALL_RESERVE_GB=1 \

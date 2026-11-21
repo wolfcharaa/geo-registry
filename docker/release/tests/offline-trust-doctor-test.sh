@@ -41,6 +41,7 @@ run_doctor() {
     OFFLINE_ALLOWED_SIGNERS_PATH="${TEST_ALLOWED_SIGNERS_PATH:-${allowed_signers}}" \
     OFFLINE_SIGNER_IDENTITY="${TEST_SIGNER_IDENTITY:-${signer_identity}}" \
     OFFLINE_EXPECTED_SIGNER_FINGERPRINTS="${TEST_EXPECTED_FINGERPRINTS-${first_fingerprint}}" \
+    OFFLINE_FORBIDDEN_SIGNER_FINGERPRINTS="${TEST_FORBIDDEN_FINGERPRINTS:-}" \
     OFFLINE_TRUST_EXPECTED_OWNER_UID="${TEST_EXPECTED_OWNER_UID:-${expected_owner_uid}}" \
         "${project_root}/docker/release/offline-trust-doctor.sh"
 }
@@ -52,6 +53,17 @@ printf '%s\n' "${ready_output}" | grep -Fq 'signer_key_count=1'
 printf '%s\n' "${ready_output}" \
     | grep -Fq "signer_fingerprints=${first_fingerprint}"
 printf '%s\n' "${ready_output}" | grep -Fq 'external_mutations=none'
+
+disjoint_output=$(TEST_FORBIDDEN_FINGERPRINTS="${second_fingerprint}" run_doctor)
+printf '%s\n' "${disjoint_output}" | grep -Fq 'status=ready'
+printf '%s\n' "${disjoint_output}" \
+    | grep -Fq "forbidden_signer_fingerprints=${second_fingerprint}"
+if overlap_output=$(TEST_FORBIDDEN_FINGERPRINTS="${first_fingerprint}" \
+    run_doctor 2>&1); then
+    echo 'Offline trust doctor test failed: overlapping trust domains were accepted.' >&2
+    exit 1
+fi
+printf '%s\n' "${overlap_output}" | grep -Fq 'overlaps the forbidden trust domain'
 
 make_ready_output=$(make --no-print-directory -s -C "${project_root}" \
     offline-trust-doctor \

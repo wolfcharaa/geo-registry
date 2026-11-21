@@ -50,8 +50,18 @@ release_require_file "${checksum_path}"
     || release_fail "RELEASE_INSTALL_ROOT is not writable: ${install_root}"
 
 signature_path=${OFFLINE_SIGNATURE_PATH:-}
-allowed_signers_path=${OFFLINE_ALLOWED_SIGNERS_PATH:-}
-signer_identity=${OFFLINE_SIGNER_IDENTITY:-}
+legacy_allowed_signers_path=${OFFLINE_ALLOWED_SIGNERS_PATH:-}
+legacy_signer_identity=${OFFLINE_SIGNER_IDENTITY:-}
+allowed_signers_path=${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH:-${legacy_allowed_signers_path}}
+signer_identity=${OFFLINE_RELEASE_SIGNER_IDENTITY:-${legacy_signer_identity}}
+[ -z "${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH:-}" ] \
+    || [ -z "${legacy_allowed_signers_path}" ] \
+    || [ "${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH}" = "${legacy_allowed_signers_path}" ] \
+    || release_fail 'conflicting offline release allowed-signers paths were provided'
+[ -z "${OFFLINE_RELEASE_SIGNER_IDENTITY:-}" ] \
+    || [ -z "${legacy_signer_identity}" ] \
+    || [ "${OFFLINE_RELEASE_SIGNER_IDENTITY}" = "${legacy_signer_identity}" ] \
+    || release_fail 'conflicting offline release signer identities were provided'
 signature_requested=0
 if [ "${require_signature}" = 1 ] \
     || [ -n "${signature_path}" ] \
@@ -71,11 +81,11 @@ if [ "${signature_requested}" = 1 ]; then
     esac
     case "${allowed_signers_path}" in
         /*) ;;
-        *) release_fail "OFFLINE_ALLOWED_SIGNERS_PATH must be an absolute path" ;;
+        *) release_fail "OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH must be an absolute path" ;;
     esac
     case "${signer_identity}" in
         ''|*[!0-9A-Za-z._@+-]*)
-            release_fail "OFFLINE_SIGNER_IDENTITY must use a safe non-empty principal"
+            release_fail "OFFLINE_RELEASE_SIGNER_IDENTITY must use a safe non-empty principal"
             ;;
     esac
     release_require_file "${signature_path}"

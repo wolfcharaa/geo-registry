@@ -6,7 +6,7 @@ trust_fail() {
     exit 1
 }
 
-for command_name in awk cmp find id mktemp realpath rm sort ssh-keygen stat tr wc; do
+for command_name in awk cmp comm find id mktemp realpath rm sort ssh-keygen stat tr wc; do
     command -v "${command_name}" >/dev/null 2>&1 \
         || trust_fail "required command is missing: ${command_name}"
 done
@@ -18,6 +18,7 @@ fi
 allowed_signers_path=${OFFLINE_ALLOWED_SIGNERS_PATH:-}
 signer_identity=${OFFLINE_SIGNER_IDENTITY:-}
 expected_fingerprints=${OFFLINE_EXPECTED_SIGNER_FINGERPRINTS:-}
+forbidden_fingerprints=${OFFLINE_FORBIDDEN_SIGNER_FINGERPRINTS:-}
 expected_owner_uid=${OFFLINE_TRUST_EXPECTED_OWNER_UID:-0}
 
 case "${allowed_signers_path}" in
@@ -43,6 +44,12 @@ case "${expected_fingerprints}" in
     *'
 '*|*''*)
         trust_fail 'OFFLINE_EXPECTED_SIGNER_FINGERPRINTS must stay on one line'
+        ;;
+esac
+case "${forbidden_fingerprints}" in
+    *'
+'*|*''*)
+        trust_fail 'OFFLINE_FORBIDDEN_SIGNER_FINGERPRINTS must stay on one line'
         ;;
 esac
 
@@ -90,6 +97,9 @@ allowed_keys="${temporary_directory}/allowed-keys"
 public_key="${temporary_directory}/public-key"
 actual_unsorted="${temporary_directory}/actual-unsorted"
 actual_sorted="${temporary_directory}/actual-sorted"
+forbidden_unsorted="${temporary_directory}/forbidden-unsorted"
+forbidden_sorted="${temporary_directory}/forbidden-sorted"
+forbidden_overlap="${temporary_directory}/forbidden-overlap"
 
 if ! printf '%s\n' "${expected_fingerprints}" | awk -F, '
     NF < 1 || NF > 2 { exit 1 }
@@ -152,6 +162,38 @@ actual_key_count=$(wc -l <"${actual_sorted}" | tr -d '[:space:]')
     || trust_fail 'allowed signers contains a duplicate public key'
 cmp -s "${expected_sorted}" "${actual_sorted}" \
     || trust_fail 'allowed signer fingerprint set does not match the independently approved set'
+forbidden_fingerprint_set=none
+if [ -n "${forbidden_fingerprints}" ]; then
+    if ! printf '%s\n' "${forbidden_fingerprints}" | awk -F, '
+        NF < 1 || NF > 2 { exit 1 }
+        {
+            for (position = 1; position <= NF; position++) {
+                fingerprint = $position
+                if (length(fingerprint) != 50 \
+                    || substr(fingerprint, 1, 7) != "SHA256:" \
+                    || substr(fingerprint, 8) !~ /^[0-9A-Za-z+\/]+$/ \
+                    || seen[fingerprint]++) {
+                    exit 1
+                }
+                print fingerprint
+            }
+        }
+    ' >"${forbidden_unsorted}"; then
+        trust_fail 'OFFLINE_FORBIDDEN_SIGNER_FINGERPRINTS must contain one or two unique SHA256 fingerprints separated by a comma'
+    fi
+    sort "${forbidden_unsorted}" >"${forbidden_sorted}"
+    comm -12 "${actual_sorted}" "${forbidden_sorted}" >"${forbidden_overlap}"
+    [ ! -s "${forbidden_overlap}" ] \
+        || trust_fail 'allowed signer fingerprint set overlaps the forbidden trust domain'
+    forbidden_fingerprint_set=$(awk '
+        BEGIN { separator = "" }
+        {
+            printf "%s%s", separator, $0
+            separator = ","
+        }
+        END { print "" }
+    ' "${forbidden_sorted}")
+fi
 
 fingerprint_set=$(awk '
     BEGIN { separator = "" }
@@ -167,6 +209,7 @@ echo "allowed_signers_path=${allowed_signers_path}"
 echo "signer_identity=${signer_identity}"
 echo "signer_key_count=${actual_key_count}"
 echo "signer_fingerprints=${fingerprint_set}"
+echo "forbidden_signer_fingerprints=${forbidden_fingerprint_set}"
 echo "trust_owner_uid=${expected_owner_uid}"
 echo 'key_algorithm=ssh-ed25519'
 echo 'external_mutations=none'

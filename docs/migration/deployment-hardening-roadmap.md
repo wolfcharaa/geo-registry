@@ -38,9 +38,10 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 - offline transport не владеет Nominatim image/data lifecycle; точная текущая
   граница зафиксирована в
   [Nominatim lifecycle](../deployment/nominatim-lifecycle.md);
-- detached OpenSSH signature verification реализована, но production assurance
-  остаётся `integrity-only`, пока не утверждены owner/private-key custody,
-  rotation/revocation, signer principal и независимый target trust provisioning.
+- detached OpenSSH signature verification и раздельные release/media trust
+  domains реализованы, но production assurance остаётся внешним gate, пока не
+  утверждены owner/private-key custody, реальные fingerprints,
+  rotation/revocation и независимый target trust provisioning;
 - offline transport проверяет заранее provisioned Linux/Docker host, но не
   переносит distro-specific Docker/Compose packages и не устанавливает ОС;
   такой bootstrap требует отдельной утверждённой platform/package policy.
@@ -60,7 +61,8 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 | H9 | Chunked removable-media transport и atomic assembly | `Completed in main` |
 | H10 | Exact host OS binding для new-host media | `Completed in main` |
 | H11 | Линейный offline new-host operator path | `Completed in main` |
-| H12 | Проверяемый offline signing trust anchor | `Completed in working tree` |
+| H12 | Проверяемый offline signing trust anchor | `Completed in main` |
+| H13 | Раздельные release/media trust domains | `Completed in main` |
 
 ## H1 — Manifest И Registry Publication
 
@@ -398,7 +400,7 @@ H9 закрывает перенос через filesystems с ограниче�
 типичный FAT32-сценарий, при default chunk `2 000 000 000` bytes. Outer checksum
 и media manifest подписываются раздельно в namespaces
 `geo-registry-offline-release` и `geo-registry-offline-media`; доверие обоим
-даёт только заранее provisioned `allowed_signers`. Target вручную проверяет
+дают только заранее provisioned `allowed_signers`. Target вручную проверяет
 media signature и checksum tooling до запуска `ASSEMBLE.sh`, после чего
 assembler повторяет проверки. Реальная запись/извлечение физического носителя
 и полный multi-gigabyte archive в этом slice не выполнялись.
@@ -456,9 +458,27 @@ H12 устраняет circular trust из формулировки «файл �
 теперь есть проверяемый pre-media gate и явный owner boundary. Repository всё
 ещё не выбирает организационного владельца private key, реальный fingerprint,
 custody/backup/rotation schedule или канал provisioning — эти значения должны
-появиться во внешней security/change policy до production delivery. Текущий
-один principal/key set авторизует оба OpenSSH namespaces; отдельные release и
-media trust domains потребуют нового contract slice.
+появиться во внешней security/change policy до production delivery.
+
+## H13 — Раздельные Release/Media Trust Domains
+
+- [x] Использовать разные signing keys и principals для outer release checksum
+  и removable-media manifest.
+- [x] Передавать release signer identity внутри подписанного media manifest v2.
+- [x] На producer проверять outer signature через release trust file до split
+  и подписания media manifest.
+- [x] Требовать от assembler разные target trust files и principals для двух
+  OpenSSH namespaces.
+- [x] Сохранить legacy aliases только для outer signing/installer; старые
+  media продолжают использовать собственный versioned `ASSEMBLE.sh`.
+- [x] На trust doctor gate отклонять fingerprint overlap между ролями.
+- [x] Покрыть раздельный happy path, общий trust file, общий principal и
+  подмену release key media key contract tests.
+
+H13 ограничивает blast radius: компрометация media signing key не даёт права
+подписать outer release checksum, а release key не используется для первого
+исполняемого tooling с носителя. Реальные keys, owners и rotation evidence
+по-прежнему provisioned внешней security/change policy.
 
 ## Общий Completion Gate
 

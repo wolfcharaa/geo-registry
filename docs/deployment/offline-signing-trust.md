@@ -3,15 +3,15 @@
 Этот runbook подготавливает доверие к offline release до подключения release
 media. Он не создаёт signing key, не переносит private key на target и не
 устанавливает доверие из проверяемой им флешки. Результат — deployment user
-может доказать, что локальный `allowed_signers` содержит ровно утверждённый
-набор public keys для одного principal.
+может доказать, что локальные release и media trust files содержат ровно два
+раздельных набора public keys для двух principals.
 
 ## Граница Доверия
 
 OpenSSH signature подтверждает издателя только после независимого получения
-трёх значений:
+для каждой роли трёх значений:
 
-1. principal, например `geo-registry-release`;
+1. principal: `geo-registry-release` либо `geo-registry-media`;
 2. SHA-256 fingerprint каждого разрешённого public key;
 3. root-owned `allowed_signers`, связывающего principal с этими ключами.
 
@@ -27,33 +27,41 @@ key. Ответственные за release и target должны заране
 
 ## Текущий Формат
 
-Project contract намеренно уже общего формата OpenSSH `allowed_signers`:
+Project contract намеренно уже общего формата OpenSSH `allowed_signers` и
+использует разные файлы:
 
 ```text
+# /etc/geo-registry/offline-release-allowed-signers
 geo-registry-release ssh-ed25519 AAAAC3... current-release-key
+
+# /etc/geo-registry/offline-media-allowed-signers
+geo-registry-media ssh-ed25519 AAAAC3... current-media-key
 ```
 
 Разрешены:
 
-- один exact principal без wildcard или списка;
+- один exact principal без wildcard или списка в каждом файле;
 - только `ssh-ed25519`;
 - один активный key либо два key во время ротации;
-- optional comment после key.
+- optional comment после key;
+- непересекающиеся release/media fingerprint sets.
 
 Options, certificate authorities, другие algorithms и третий key отклоняются.
-Один утверждённый key set сейчас авторизует оба namespaces:
-`geo-registry-offline-release` и `geo-registry-offline-media`. Разделение этих
-ролей на разные namespace-scoped trust anchors потребует отдельного изменения
-контракта и не должно имитироваться дополнительной строкой в текущем файле.
+Release file авторизует только outer checksum verification с namespace
+`geo-registry-offline-release`; media file — только `media-manifest.txt` с
+namespace `geo-registry-offline-media`. Assembler отклоняет одинаковые paths
+или principals для этих ролей, а trust doctor отклоняет пересечение keys.
 
 ## 1. На Producer Зафиксировать Public Identity
 
-Private key создаётся и хранится вне Git checkout. Из его public части release
-administrator получает fingerprint:
+Два private keys создаются и хранятся вне Git checkout. Из их public частей
+release administrator получает fingerprints:
 
 ```shell
 ssh-keygen -l -E sha256 \
-  -f /srv/release-keys/geo-registry-offline-ed25519.pub
+  -f /srv/release-keys/geo-registry-release-ed25519.pub
+ssh-keygen -l -E sha256 \
+  -f /srv/release-keys/geo-registry-media-ed25519.pub
 ```
 
 В change record или approved inventory фиксируются principal, полный результат
@@ -67,13 +75,14 @@ Host administrator через независимый канал создаёт:
 
 ```text
 /etc/geo-registry/
-/etc/geo-registry/offline-allowed-signers
+/etc/geo-registry/offline-release-allowed-signers
+/etc/geo-registry/offline-media-allowed-signers
 /usr/local/libexec/geo-registry-offline-trust-doctor
 ```
 
-`offline-allowed-signers` и его directory принадлежат `root:root`, не доступны
-на запись group/others и читаются deployment user. Рекомендуемый baseline:
-directory `0755`, файл `0644`. Doctor устанавливается из reviewed project
+Оба `allowed_signers` и их directory принадлежат `root:root`, не доступны на
+запись group/others и читаются deployment user. Рекомендуемый baseline:
+directory `0755`, files `0644`. Doctor устанавливается из reviewed project
 source тем же доверенным provisioning mechanism, принадлежит root и не должен
 изменяться deployment user. Не копируйте doctor или `allowed_signers` с
 release media, которое ещё только предстоит проверить.
@@ -83,14 +92,23 @@ release scripts. После него переключитесь на deployment 
 
 ## 3. Доказать Exact Trust Set
 
-Получите approved fingerprint не с release media и выполните doctor до первой
-проверки media manifest или outer checksum signature:
+Получите оба approved fingerprint не с release media и выполните doctor для
+каждой роли до первой проверки media manifest или outer checksum signature:
 
 ```shell
-export OFFLINE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-allowed-signers
-export OFFLINE_SIGNER_IDENTITY=geo-registry-release
-export OFFLINE_EXPECTED_SIGNER_FINGERPRINTS='SHA256:<replace-with-approved-fingerprint>'
+export OFFLINE_RELEASE_FINGERPRINTS='SHA256:<replace-with-approved-release-fingerprint>'
+export OFFLINE_MEDIA_FINGERPRINTS='SHA256:<replace-with-approved-media-fingerprint>'
 
+export OFFLINE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-release-allowed-signers
+export OFFLINE_SIGNER_IDENTITY=geo-registry-release
+export OFFLINE_EXPECTED_SIGNER_FINGERPRINTS="${OFFLINE_RELEASE_FINGERPRINTS}"
+export OFFLINE_FORBIDDEN_SIGNER_FINGERPRINTS="${OFFLINE_MEDIA_FINGERPRINTS}"
+/usr/local/libexec/geo-registry-offline-trust-doctor
+
+export OFFLINE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-media-allowed-signers
+export OFFLINE_SIGNER_IDENTITY=geo-registry-media
+export OFFLINE_EXPECTED_SIGNER_FINGERPRINTS="${OFFLINE_MEDIA_FINGERPRINTS}"
+export OFFLINE_FORBIDDEN_SIGNER_FINGERPRINTS="${OFFLINE_RELEASE_FINGERPRINTS}"
 /usr/local/libexec/geo-registry-offline-trust-doctor
 ```
 
@@ -111,7 +129,8 @@ Doctor fail-closed проверяет:
 - regular readable file и direct parent directory с ожидаемым owner UID;
 - отсутствие group/world write и записи от deployment user;
 - один или два exact `ssh-ed25519` key для выбранного principal;
-- exact equality с независимо утверждённым fingerprint set.
+- exact equality с независимо утверждённым fingerprint set;
+- отсутствие keys из другого trust domain.
 
 `status=ready` не проверяет custody private key и не доказывает, что approved
 fingerprint был получен по правильному каналу. Эти evidence принадлежат change
@@ -119,11 +138,13 @@ record/configuration management.
 
 ## 4. Проверить Release И Media
 
-Только после `status=ready` используйте тот же
-`OFFLINE_ALLOWED_SIGNERS_PATH`/`OFFLINE_SIGNER_IDENTITY` для:
+Только после двух результатов `status=ready` используйте role-specific пары:
 
-- `media-manifest.txt.sig` с namespace `geo-registry-offline-media`;
-- outer `.sha256.sig` с namespace `geo-registry-offline-release`.
+- `OFFLINE_MEDIA_ALLOWED_SIGNERS_PATH` и `OFFLINE_MEDIA_SIGNER_IDENTITY` для
+  `media-manifest.txt.sig` с namespace `geo-registry-offline-media`;
+- `OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH` и
+  `OFFLINE_RELEASE_SIGNER_IDENTITY` для outer `.sha256.sig` с namespace
+  `geo-registry-offline-release`.
 
 Дальнейший порядок signature, tooling checksum, chunk assembly и outer archive
 описан в [offline release](offline-release.md#подготовка-физического-носителя).
@@ -131,11 +152,12 @@ Trust doctor не читает release media и не заменяет эти п�
 
 ## Ротация И Отзыв
 
-Плановая ротация выполняется как overlap:
+Плановая ротация выполняется как overlap независимо внутри одной роли:
 
 1. новый key и fingerprint утверждаются независимым change record;
-2. target получает две строки одного principal, а doctor — точный набор
-   `SHA256:old,SHA256:new` в любом порядке;
+2. target получает две строки одного role principal, а doctor — точный набор
+   `SHA256:old,SHA256:new` в любом порядке и fingerprint set другой роли как
+   `OFFLINE_FORBIDDEN_SIGNER_FINGERPRINTS`;
 3. producer переключает новые signatures на новый private key;
 4. после проверки нового release и окончания утверждённого recovery window
    старый key удаляется одновременно из файла и expected set;
@@ -155,6 +177,7 @@ releases и recovery artifacts принимает владелец release polic
 - файл или directory writable deployment user, group либо others;
 - owner, principal, algorithm или fingerprint set не совпадает;
 - в trust set появился неизвестный дополнительный key;
+- release и media используют один path, principal или хотя бы один общий key;
 - неизвестен владелец private key или процедура его отзыва.
 
 Исправление — повторное provisioning через независимый административный канал,

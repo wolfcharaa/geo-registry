@@ -26,6 +26,8 @@ reserve_gb=${OFFLINE_MEDIA_RESERVE_GB:-1}
 require_signature=${OFFLINE_MEDIA_REQUIRE_SIGNATURE:-0}
 media_signing_key_input=${OFFLINE_MEDIA_SIGNING_KEY:-}
 media_signer_identity=${OFFLINE_MEDIA_SIGNER_IDENTITY:-}
+release_signer_identity=${OFFLINE_RELEASE_SIGNER_IDENTITY:-}
+release_allowed_signers_path=${OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH:-}
 
 case "${archive_path}" in
     /*) ;;
@@ -107,8 +109,26 @@ if [ -n "${signature_path}" ]; then
     esac
     release_require_file "${signature_path}"
     [ -s "${signature_path}" ] || release_fail 'offline signature sidecar is empty'
+    case "${release_signer_identity}" in
+        ''|*[!0-9A-Za-z._@+-]*)
+            release_fail 'OFFLINE_RELEASE_SIGNER_IDENTITY must use a safe non-empty principal for a signed outer release'
+            ;;
+    esac
+    [ "${release_signer_identity}" != "${media_signer_identity}" ] \
+        || release_fail 'offline release and media signer identities must be distinct'
+    case "${release_allowed_signers_path}" in
+        /*) ;;
+        *) release_fail 'OFFLINE_RELEASE_ALLOWED_SIGNERS_PATH must be an absolute path for a signed outer release' ;;
+    esac
+    release_require_file "${release_allowed_signers_path}"
+    ssh-keygen -Y verify -f "${release_allowed_signers_path}" \
+        -I "${release_signer_identity}" -n geo-registry-offline-release \
+        -s "${signature_path}" < "${checksum_path}" >/dev/null 2>&1 \
+        || release_fail 'offline checksum publisher signature verification failed before media construction'
 elif [ "${require_signature}" = 1 ]; then
     release_fail 'offline signature sidecar is required but absent'
+elif [ -n "${release_signer_identity}" ] || [ -n "${release_allowed_signers_path}" ]; then
+    release_fail 'offline release trust inputs must be empty when the outer release is unsigned'
 fi
 
 output_name="${archive_name%.tar}-media"
@@ -169,7 +189,7 @@ if [ -n "${signature_path}" ]; then
 fi
 
 {
-    printf '%s\n' 'media_manifest_format=1'
+    printf '%s\n' 'media_manifest_format=2'
     printf 'archive=%s\n' "${archive_name}"
     printf 'archive_size=%s\n' "${archive_size}"
     printf 'archive_sha256=%s\n' "${archive_sha256}"
@@ -179,6 +199,11 @@ fi
     printf 'signature_sha256=%s\n' "${signature_sha256}"
     printf '%s\n' 'media_signature=media-manifest.txt.sig'
     printf 'media_signer_identity=%s\n' "${media_signer_identity}"
+    if [ -n "${signature_path}" ]; then
+        printf 'release_signer_identity=%s\n' "${release_signer_identity}"
+    else
+        printf '%s\n' 'release_signer_identity=none'
+    fi
     printf 'tooling_checksums=%s\n' "${tooling_checksums_name}"
     printf 'tooling_checksums_sha256=%s\n' "${tooling_checksums_sha256}"
     printf 'chunk_size=%s\n' "${chunk_size}"
@@ -216,5 +241,6 @@ echo "Chunk size limit: ${chunk_size} bytes"
 echo "Outer signature: ${signature_name}"
 echo 'Media signature: media-manifest.txt.sig'
 echo "Media signer identity: ${media_signer_identity}"
+echo "Release signer identity: ${release_signer_identity:-none}"
 echo 'Media signature namespace: geo-registry-offline-media'
 echo 'Unmount or eject the filesystem through the operating system before removing it.'
