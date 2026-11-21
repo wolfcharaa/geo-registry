@@ -9,6 +9,9 @@ Runbook не устанавливает ОС или Docker, не включае�
 restore поверх существующей database. Target заранее имеет утверждённые Linux
 `ID`/`VERSION_ID`, Docker Engine, Compose `2.24.4+`, deployment user, local
 Docker context, storage, secrets и независимо provisioned `allowed_signers`.
+До подключения release media этот trust anchor должен пройти
+[offline trust doctor](offline-signing-trust.md#3-доказать-exact-trust-set) с
+fingerprint, полученным по отдельному административному каналу.
 
 ## 1. Выбрать Ровно Один Результат
 
@@ -45,6 +48,10 @@ filesystem носителя, создайте signed chunked directory по
 доказывает flush removable media.
 
 ## 3. На Target Проверить Media До Исполнения
+
+Сначала под deployment user получите `status=ready` от independently
+provisioned trust doctor. Не используйте public key или fingerprint с release
+media для создания этого доверия.
 
 Для chunked directory сначала независимо проверьте signature
 `media-manifest.txt`, hash `media-tooling.sha256` и весь tooling, как описано в

@@ -80,6 +80,8 @@ database и OpenSearch index не переносятся. Точная матр�
   [Backup/restore](deployment/data-backup-restore.md);
 - offline release и перенос на носителе —
   [Offline release](deployment/offline-release.md);
+- независимый publisher trust до подключения release media —
+  [Offline signing trust](deployment/offline-signing-trust.md);
 - полный новый сервер из offline media —
   [Offline new-host](deployment/offline-new-host.md);
 - optional production reverse geocoder —

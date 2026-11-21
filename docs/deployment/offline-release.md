@@ -111,6 +111,9 @@ Transport archive и отдельный checksum-файл включают scope
 издателя, если атакующий может заменить и archive, и checksum. Signature
 подтверждает издателя только когда target получил `allowed_signers` и ожидаемый
 principal заранее, отдельно от transport media.
+Provisioning, exact fingerprint verification и rotation этого trust anchor
+описаны в [offline signing trust](offline-signing-trust.md). Выполните doctor
+до первого `ssh-keygen -Y verify` для содержимого release media.
 
 Backup-data вариант содержит дополнительный файл:
 
@@ -403,7 +406,9 @@ checksum/signature sidecars, `MEDIA.md` и versioned assembler. Private key и
 На target нельзя сразу запускать `ASSEMBLE.sh` с недоверенного носителя. Сначала
 штатными tools target проверьте подпись media manifest, затем связанный с ней
 checksum-файл всего исполняемого tooling. `allowed_signers` уже должен
-находиться на target и не должен доставляться этим же носителем:
+находиться на target, пройти
+[trust doctor](offline-signing-trust.md#3-доказать-exact-trust-set) и не должен
+доставляться этим же носителем:
 
 ```shell
 export OFFLINE_MEDIA_DIR=/media/geo-registry-usb/release-geo-registry-v1.0.0-new-host-core-offline-media

@@ -123,6 +123,7 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	docker/release/tests/offline-host-doctor-test.sh
 	docker/release/tests/offline-media-chunks-test.sh
 	docker/release/tests/offline-release-install-test.sh
+	docker/release/tests/offline-trust-doctor-test.sh
 	docker/release/tests/restore-progress-test.sh
 	docker/release/tests/update-deployment-test.sh
 	test -f docs/deployment/offline-release.md
@@ -133,6 +134,7 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	test -f docs/deployment/nominatim-lifecycle.md
 	test -f docs/deployment/offline-new-host.md
 	test -f docs/deployment/release-deploy.md
+	test -f docs/deployment/offline-signing-trust.md
 	test -f docs/deployment/troubleshooting.md
 	test -f docs/README.md
 	test -f docs/reference/gar-import.md
@@ -201,6 +203,14 @@ offline-host-doctor: guard-user ## Check complete offline media and target host 
 		DEPLOY_EXPECTED_DOCKER_CONTEXT="$(DEPLOY_EXPECTED_DOCKER_CONTEXT)" \
 		docker/release/offline-host-doctor.sh
 .PHONY: offline-host-doctor
+
+offline-trust-doctor: guard-user ## Validate the independently provisioned offline signing trust anchor
+	OFFLINE_ALLOWED_SIGNERS_PATH="$(OFFLINE_ALLOWED_SIGNERS_PATH)" \
+		OFFLINE_SIGNER_IDENTITY="$(OFFLINE_SIGNER_IDENTITY)" \
+		OFFLINE_EXPECTED_SIGNER_FINGERPRINTS="$(OFFLINE_EXPECTED_SIGNER_FINGERPRINTS)" \
+		OFFLINE_TRUST_EXPECTED_OWNER_UID="$(OFFLINE_TRUST_EXPECTED_OWNER_UID)" \
+		docker/release/offline-trust-doctor.sh
+.PHONY: offline-trust-doctor
 
 verify-offline-release: guard-user ## Verify an offline transport archive without publishing its release directory
 	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \

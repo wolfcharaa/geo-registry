@@ -13,6 +13,7 @@ non-root deployment user на заранее выбранном Docker context �
 | Существующий managed deployment обновляется | registry либо `app-update` media | [Update в общем release runbook](release-deploy.md#обновить-существующий-managed-deployment) | exact image, migration/data gate и smoke записаны в evidence |
 | Полностью изолированный новый core host | `new-host-core` media | [Линейный offline new-host runbook](offline-new-host.md) | `HOST-CHECK.sh` подтвердил host/media intent, application/PostgreSQL images и выбранный data artifact проверены локально, smoke прошёл |
 | Изолированный host с OpenSearch projection | `new-host-opensearch` media | [Линейный offline new-host runbook](offline-new-host.md), затем `make data-opensearch` | `HOST-CHECK.sh` подтвердил три image и data-path, индекс перестроен из PostgreSQL |
+| Нужно заранее provision publisher trust | независимый административный канал, без release media | [Offline signing trust](offline-signing-trust.md) | exact principal/fingerprint set и защищённый `allowed_signers` получили `status=ready` |
 | Нужен production reverse geocode | отдельный Nominatim stack | [Nominatim lifecycle](nominatim-lifecycle.md) | exact image/PBF или backup identity, `/status`, reverse smoke и rollback branch доказаны |
 | Нужно произвести release artifact | connected producer | [Source release](source-release.md) | tag OID, image digest/ID, platform и config revision связаны |
 | Нужно записать release на флешку/диск | producer с Docker, готовыми images и release signing key | [Offline release](offline-release.md) | outer archive и media manifest подписаны, tooling проверен до исполнения, chunks потоково проверены и archive атомарно собран |
@@ -83,6 +84,9 @@ volumes — отдельные операции, а не часть code rollbac
   build, freeze и отдельная publication.
 - [Offline release](offline-release.md) принадлежит producer и media operator;
   в archive он поставляется как краткий `RELEASE.md`.
+- [Offline signing trust](offline-signing-trust.md) принадлежит host/release
+  administrators и выполняется независимым каналом до подключения release
+  media к executable workflow.
 - [Offline new-host](offline-new-host.md) связывает transport, bootstrap,
   restore/fresh data path и первую активацию в один порядок без дублирования
   reference-контрактов.

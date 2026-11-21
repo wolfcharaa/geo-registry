@@ -59,7 +59,8 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 | H8 | Read-only offline host/media readiness | `Completed in main` |
 | H9 | Chunked removable-media transport и atomic assembly | `Completed in main` |
 | H10 | Exact host OS binding для new-host media | `Completed in main` |
-| H11 | Линейный offline new-host operator path | `Completed in working tree` |
+| H11 | Линейный offline new-host operator path | `Completed in main` |
+| H12 | Проверяемый offline signing trust anchor | `Completed in working tree` |
 
 ## H1 — Manifest И Registry Publication
 
@@ -437,6 +438,27 @@ shadow commands и application-only switch, тогда как production new-hos
 orchestration уже владеет managed restore и полным activation gate. Новый
 [offline new-host runbook](../deployment/offline-new-host.md) задаёт порядок,
 а подробные formats/failure semantics остаются в профильных reference docs.
+
+## H12 — Проверяемый Offline Signing Trust Anchor
+
+- [x] Зафиксировать независимый от release media provisioning channel как
+  обязательный bootstrap publisher trust.
+- [x] Проверять canonical path, owner и отсутствие небезопасной записи у
+  `allowed_signers` и его direct parent directory.
+- [x] Ограничить текущий contract одним principal и одним/двумя exact
+  `ssh-ed25519` keys без options или wildcard.
+- [x] Сравнивать полный фактический key set с независимо утверждёнными SHA-256
+  fingerprints, включая двухключевое rotation window.
+- [x] Покрыть read-only happy path, rotation и fail-closed branches contract
+  test-ом.
+
+H12 устраняет circular trust из формулировки «файл уже должен быть на target»:
+теперь есть проверяемый pre-media gate и явный owner boundary. Repository всё
+ещё не выбирает организационного владельца private key, реальный fingerprint,
+custody/backup/rotation schedule или канал provisioning — эти значения должны
+появиться во внешней security/change policy до production delivery. Текущий
+один principal/key set авторизует оба OpenSSH namespaces; отдельные release и
+media trust domains потребуют нового contract slice.
 
 ## Общий Completion Gate
 
