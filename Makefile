@@ -121,6 +121,7 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	docker/release/tests/offline-gar-source-test.sh
 	docker/release/tests/offline-checkout-bootstrap-test.sh
 	docker/release/tests/offline-host-doctor-test.sh
+	docker/release/tests/offline-media-chunks-test.sh
 	docker/release/tests/offline-release-install-test.sh
 	docker/release/tests/restore-progress-test.sh
 	docker/release/tests/update-deployment-test.sh
@@ -163,6 +164,30 @@ sign-offline-release: guard-user ## Create a detached SSH signature for one veri
 		OFFLINE_SIGNER_IDENTITY="$(OFFLINE_SIGNER_IDENTITY)" \
 		docker/release/sign-offline-release.sh
 .PHONY: sign-offline-release
+
+release-media: guard-user ## Split one verified offline archive into removable-media-safe chunks
+	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \
+		OFFLINE_CHECKSUM_PATH="$(OFFLINE_CHECKSUM_PATH)" \
+		OFFLINE_SIGNATURE_PATH="$(OFFLINE_SIGNATURE_PATH)" \
+		OFFLINE_MEDIA_ROOT="$(OFFLINE_MEDIA_ROOT)" \
+		OFFLINE_MEDIA_CHUNK_SIZE_BYTES="$(OFFLINE_MEDIA_CHUNK_SIZE_BYTES)" \
+		OFFLINE_MEDIA_RESERVE_GB="$(OFFLINE_MEDIA_RESERVE_GB)" \
+		OFFLINE_MEDIA_REQUIRE_SIGNATURE="$(OFFLINE_MEDIA_REQUIRE_SIGNATURE)" \
+		OFFLINE_MEDIA_SIGNING_KEY="$(OFFLINE_MEDIA_SIGNING_KEY)" \
+		OFFLINE_MEDIA_SIGNER_IDENTITY="$(OFFLINE_MEDIA_SIGNER_IDENTITY)" \
+		docker/release/build-offline-media.sh
+.PHONY: release-media
+
+assemble-offline-media: guard-user ## Verify chunks and atomically reconstruct one offline archive
+	OFFLINE_MEDIA_DIR="$(OFFLINE_MEDIA_DIR)" \
+		OFFLINE_ASSEMBLY_ROOT="$(OFFLINE_ASSEMBLY_ROOT)" \
+		OFFLINE_ASSEMBLY_RESERVE_GB="$(OFFLINE_ASSEMBLY_RESERVE_GB)" \
+		OFFLINE_ASSEMBLY_DRY_RUN="$(OFFLINE_ASSEMBLY_DRY_RUN)" \
+		OFFLINE_REQUIRE_SIGNATURE="$(OFFLINE_REQUIRE_SIGNATURE)" \
+		OFFLINE_ALLOWED_SIGNERS_PATH="$(OFFLINE_ALLOWED_SIGNERS_PATH)" \
+		OFFLINE_SIGNER_IDENTITY="$(OFFLINE_SIGNER_IDENTITY)" \
+		docker/release/assemble-offline-media.sh
+.PHONY: assemble-offline-media
 
 offline-host-doctor: guard-user ## Check complete offline media and target host readiness without mutations
 	OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \

@@ -343,12 +343,108 @@ make sign-offline-release \
 владелец ключа, rotation/revocation и provision trust-файла утверждаются
 инфраструктурной политикой.
 
+## Подготовка Физического Носителя
+
+Один transport tar с images, GAR и backup может превышать лимит размера файла
+на FAT32. Не разбивайте его вручную без manifest. `release-media` проверяет
+outer checksum, делит archive на части не больше `2 000 000 000` bytes,
+фиксирует size/SHA-256 каждой части и атомарно публикует self-contained media
+directory с `ASSEMBLE.sh`. Outer signature в namespace
+`geo-registry-offline-release` продолжает защищать исходный checksum. Отдельная
+подпись `media-manifest.txt` в namespace `geo-registry-offline-media` связывает
+chunks, sidecars, `ASSEMBLE.sh`, его libraries и копию этого runbook. Оба
+контракта используют заранее утверждённый principal, но являются разными
+подписываемыми объектами.
+
+Смонтируйте носитель и создайте на нём новый directory. Существующий результат
+не перезаписывается:
+
+```shell
+export OFFLINE_ARCHIVE_PATH="$PWD/release-geo-registry-v1.0.0-new-host-core-offline.tar"
+make release-media \
+  OFFLINE_CHECKSUM_PATH="${OFFLINE_ARCHIVE_PATH}.sha256" \
+  OFFLINE_SIGNATURE_PATH="${OFFLINE_ARCHIVE_PATH}.sha256.sig" \
+  OFFLINE_MEDIA_ROOT=/media/geo-registry-usb \
+  OFFLINE_MEDIA_CHUNK_SIZE_BYTES=2000000000 \
+  OFFLINE_MEDIA_RESERVE_GB=1 \
+  OFFLINE_MEDIA_REQUIRE_SIGNATURE=1 \
+  OFFLINE_MEDIA_SIGNING_KEY=/srv/release-keys/geo-registry-offline-ed25519 \
+  OFFLINE_MEDIA_SIGNER_IDENTITY=geo-registry-release
+```
+
+Результат — directory
+`release-geo-registry-v1.0.0-new-host-core-offline-media` с chunks,
+`media-manifest.txt`, его detached signature, `media-tooling.sha256`,
+checksum/signature sidecars, `MEDIA.md` и versioned assembler. Private key и
+`allowed_signers` на носитель не копируются. Signing key обязателен, должен
+находиться вне Git checkout и используется только на producer. После команды
+обязательно выполните штатный unmount/eject ОС; успешный `mv` сам по себе не
+доказывает, что removable media безопасно извлечён. Media tooling запускается
+через `sh` и не зависит от Unix executable bit, которого у FAT32 нет.
+
+На target нельзя сразу запускать `ASSEMBLE.sh` с недоверенного носителя. Сначала
+штатными tools target проверьте подпись media manifest, затем связанный с ней
+checksum-файл всего исполняемого tooling. `allowed_signers` уже должен
+находиться на target и не должен доставляться этим же носителем:
+
+```shell
+export OFFLINE_MEDIA_DIR=/media/geo-registry-usb/release-geo-registry-v1.0.0-new-host-core-offline-media
+export OFFLINE_ASSEMBLY_ROOT=/srv/incoming/geo-registry
+export OFFLINE_ALLOWED_SIGNERS_PATH=/etc/geo-registry/offline-allowed-signers
+export OFFLINE_SIGNER_IDENTITY=geo-registry-release
+mkdir -p "${OFFLINE_ASSEMBLY_ROOT}"
+
+ssh-keygen -Y verify \
+  -f "${OFFLINE_ALLOWED_SIGNERS_PATH}" \
+  -I "${OFFLINE_SIGNER_IDENTITY}" \
+  -n geo-registry-offline-media \
+  -s "${OFFLINE_MEDIA_DIR}/media-manifest.txt.sig" \
+  < "${OFFLINE_MEDIA_DIR}/media-manifest.txt"
+
+expected_tooling_sha256=$(awk -F= \
+  '$1 == "tooling_checksums_sha256" {print $2}' \
+  "${OFFLINE_MEDIA_DIR}/media-manifest.txt")
+test "$(sha256sum "${OFFLINE_MEDIA_DIR}/media-tooling.sha256" | awk '{print $1}')" = \
+  "${expected_tooling_sha256}"
+(cd "${OFFLINE_MEDIA_DIR}" && sha256sum --check media-tooling.sha256)
+```
+
+Только после этих трёх успешных проверок разрешено исполнять assembler.
+`MEDIA.md` входит в тот же checksum-набор и содержит доступную до assembly
+копию runbook. Dry-run повторно проверяет media signature, весь tooling, chunks,
+точный список entries, outer publisher signature и SHA-256 реконструируемого
+archive, но не создаёт многогигабайтный файл:
+
+```shell
+OFFLINE_ASSEMBLY_RESERVE_GB=1 \
+OFFLINE_ASSEMBLY_DRY_RUN=1 \
+OFFLINE_REQUIRE_SIGNATURE=1 \
+  sh "${OFFLINE_MEDIA_DIR}/ASSEMBLE.sh"
+```
+
+После `status` без ошибки повторите без `OFFLINE_ASSEMBLY_DRY_RUN`. Assembler
+повторяет проверки, собирает archive в private staging directory, сверяет
+итоговый SHA-256 и одним rename публикует directory с `.tar`, `.sha256` и
+`.sha256.sig`:
+
+```shell
+OFFLINE_ASSEMBLY_RESERVE_GB=1 \
+OFFLINE_REQUIRE_SIGNATURE=1 \
+  sh "${OFFLINE_MEDIA_DIR}/ASSEMBLE.sh"
+```
+
+В repository checkout те же операции доступны через `make release-media` и
+`make assemble-offline-media`. Chunked path не меняет release identity и не
+ослабляет последующий `INSTALL.sh`: после сборки используется обычный outer
+archive со штатными sidecars.
+
 ## Установка С Носителя
 
-Перенесите `.tar`, `.tar.sha256` и, для signed path, `.tar.sha256.sig` в один
-каталог. `allowed_signers` должен уже находиться на target и не должен
-устанавливаться с этого же носителя. Его строка связывает утверждённый principal
-с public key, например `geo-registry-release ssh-ed25519 AAAA...`.
+Используйте либо напрямую перенесённые `.tar`, `.tar.sha256` и `.tar.sha256.sig`,
+либо три файла из атомарно опубликованного assembly directory выше.
+`allowed_signers` должен уже находиться на target и не должен устанавливаться с
+этого же носителя. Его строка связывает утверждённый principal с public key,
+например `geo-registry-release ssh-ed25519 AAAA...`.
 
 До извлечения и запуска versioned installer проверьте signature, затем внешний
 checksum:

@@ -82,6 +82,11 @@ deployment user, Docker Engine/Compose и storage provisioned заранее;
 локальный Docker context, platform, scope и наличие выбранного backup/GAR
 data-path без изменения target. После установки `BOOTSTRAP.sh` атомарно создаёт
 detached checkout exact tag и его verified artifact directory.
+Для носителей с ограничением размера файла `make release-media` создаёт chunks
+до `2 000 000 000` bytes, а versioned `ASSEMBLE.sh` потоково проверяет и
+атомарно восстанавливает исходный подписанный outer archive на target. До
+запуска assembler оператор отдельно проверяет подписанный media manifest и
+checksum всего доставленного tooling доверенными средствами target.
 
 ## Как Появляются Данные
 

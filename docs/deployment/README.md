@@ -15,7 +15,7 @@ non-root deployment user на заранее выбранном Docker context �
 | Изолированный host с OpenSearch projection | `new-host-opensearch` media | [Offline release](offline-release.md), затем `make data-opensearch` | `HOST-CHECK.sh` подтвердил три image и data-path, индекс перестроен из PostgreSQL |
 | Нужен production reverse geocode | отдельный Nominatim stack | [Nominatim lifecycle](nominatim-lifecycle.md) | exact image/PBF или backup identity, `/status`, reverse smoke и rollback branch доказаны |
 | Нужно произвести release artifact | connected producer | [Source release](source-release.md) | tag OID, image digest/ID, platform и config revision связаны |
-| Нужно записать release на флешку/диск | producer с Docker и готовыми images | [Offline release](offline-release.md) | flat archive, checksum/signature sidecars, Git bundle и manifest проверены |
+| Нужно записать release на флешку/диск | producer с Docker, готовыми images и release signing key | [Offline release](offline-release.md) | outer archive и media manifest подписаны, tooling проверен до исполнения, chunks потоково проверены и archive атомарно собран |
 | Нужно только проверить recovery contract | read-only | [Backup/restore](data-backup-restore.md) и `make recovery-rehearsal-plan` | target, backup, off-host copy и recovery strategy не имеют blockers |
 
 Не смешивайте fresh, restore и update. `data-init` работает только с отсутствующей

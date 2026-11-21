@@ -57,6 +57,7 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 | H6 | Production-like recovery rehearsal и сохранённые RPO/RTO | `In progress; external gate pending` |
 | H7 | Shell runtime и строгий state contract | `Completed in main` |
 | H8 | Read-only offline host/media readiness | `Completed in main` |
+| H9 | Chunked removable-media transport и atomic assembly | `Completed in working tree` |
 
 ## H1 — Manifest И Registry Publication
 
@@ -373,6 +374,31 @@ H8 отделяет cryptographic/manifest verification transport от гото�
 требует сначала выбрать поддерживаемую ОС, package repository snapshot и
 политику обновления Docker; без этого универсальный «offline installer ОС» был
 бы непроверяемым обещанием.
+
+## H9 — Chunked Removable-media Transport
+
+- [x] Делить verified outer archive на ограниченные chunks без изменения
+  release identity или signed checksum.
+- [x] Фиксировать exact name/size/SHA-256 каждого chunk и exact regular-file
+  list media directory.
+- [x] Потоково проверять реконструируемый outer SHA-256 в read-only dry-run без
+  временного многогигабайтного archive.
+- [x] Fail-closed отклонять signed-to-unsigned downgrade, повреждённый chunk,
+  лишний regular file и существующий assembly destination.
+- [x] Отдельно подписывать media manifest и связывать с ним assembler,
+  libraries и доступную до assembly копию runbook, чтобы tooling проверялся до
+  первого исполнения с носителя.
+- [x] Собирать `.tar` и sidecars в private staging и публиковать одним rename.
+- [x] Покрыть signed happy path и failure branches contract test-ом.
+
+H9 закрывает перенос через filesystems с ограничением одного файла, включая
+типичный FAT32-сценарий, при default chunk `2 000 000 000` bytes. Outer checksum
+и media manifest подписываются раздельно в namespaces
+`geo-registry-offline-release` и `geo-registry-offline-media`; доверие обоим
+даёт только заранее provisioned `allowed_signers`. Target вручную проверяет
+media signature и checksum tooling до запуска `ASSEMBLE.sh`, после чего
+assembler повторяет проверки. Реальная запись/извлечение физического носителя
+и полный multi-gigabyte archive в этом slice не выполнялись.
 
 ## Общий Completion Gate
 
