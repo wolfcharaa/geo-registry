@@ -57,7 +57,8 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 | H6 | Production-like recovery rehearsal и сохранённые RPO/RTO | `In progress; external gate pending` |
 | H7 | Shell runtime и строгий state contract | `Completed in main` |
 | H8 | Read-only offline host/media readiness | `Completed in main` |
-| H9 | Chunked removable-media transport и atomic assembly | `Completed in working tree` |
+| H9 | Chunked removable-media transport и atomic assembly | `Completed in main` |
+| H10 | Exact host OS binding для new-host media | `Completed in working tree` |
 
 ## H1 — Manifest И Registry Publication
 
@@ -399,6 +400,24 @@ H9 закрывает перенос через filesystems с ограниче�
 media signature и checksum tooling до запуска `ASSEMBLE.sh`, после чего
 assembler повторяет проверки. Реальная запись/извлечение физического носителя
 и полный multi-gigabyte archive в этом slice не выполнялись.
+
+## H10 — Exact Host OS Binding
+
+- [x] Требовать для new-host media explicit `ID` и `VERSION_ID` утверждённого
+  target `/etc/os-release`, не выводя их из producer host.
+- [x] Связать OS contract с release manifest и verified-resume phase state.
+- [x] До установки сравнивать release OS identity с фактическим target и
+  fail-closed отклонять mismatch.
+- [x] Сохранить `app-update` как preprovisioned-host contract без ложного
+  обещания переноса ОС.
+- [x] Покрыть ready path и wrong-OS failure branch contract test-ом.
+
+H10 устраняет неоднозначное «любой Linux»: каждый new-host artifact строится
+под exact заранее утверждённую distribution/version pair. Это ещё не package
+support matrix и не offline installer Docker. Следующий platform slice требует
+внешнего решения о поддерживаемых OS pair, точных Docker/Compose package
+versions, repository snapshot/signing keys и update/rollback policy; без этих
+входов tooling намеренно только блокирует неверный target.
 
 ## Общий Completion Gate
 

@@ -141,6 +141,8 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 release-offline: release-payload ## Assemble the selected scoped offline transport archive
 	DOCKER_PLATFORM="$(DOCKER_PLATFORM)" RELEASE_ARTIFACT_DIR="$(RELEASE_ARTIFACT_DIR)" \
 		RELEASE_OFFLINE_SCOPE="$(RELEASE_OFFLINE_SCOPE)" \
+		RELEASE_HOST_OS_ID="$(RELEASE_HOST_OS_ID)" \
+		RELEASE_HOST_OS_VERSION_ID="$(RELEASE_HOST_OS_VERSION_ID)" \
 		OFFLINE_ARCHIVE_PATH="$(OFFLINE_ARCHIVE_PATH)" \
 		RELEASE_BRANCH="$(RELEASE_BRANCH)" \
 		RELEASE_INCLUDE_APPLICATION_DATA="$(RELEASE_INCLUDE_APPLICATION_DATA)" \

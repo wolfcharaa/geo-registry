@@ -45,6 +45,19 @@ release_validate_platform "${platform}"
 platform_slug=$(printf '%s' "${platform}" | tr / -)
 offline_scope=${RELEASE_OFFLINE_SCOPE:-app-update}
 release_validate_offline_scope "${offline_scope}"
+host_os_contract=preprovisioned
+host_os_id=none
+host_os_version_id=none
+case "${offline_scope}" in
+    app-update) ;;
+    new-host-core|new-host-opensearch)
+        host_os_contract=exact-os-release
+        host_os_id=${RELEASE_HOST_OS_ID:-}
+        host_os_version_id=${RELEASE_HOST_OS_VERSION_ID:-}
+        release_validate_host_os_id "${host_os_id}"
+        release_validate_host_os_version_id "${host_os_version_id}"
+        ;;
+esac
 host_min_cpu=$(release_env_value POSTGRES_MIN_CPU "${capacity_profile_path}" || true)
 host_recommended_cpu=$(release_env_value POSTGRES_RECOMMENDED_CPU \
     "${capacity_profile_path}" || true)
@@ -219,6 +232,12 @@ if [ -f "${phase_manifest_path}" ]; then
         fi
         if [ "$(release_manifest_value offline_export_state "${phase_manifest_path}" || true)" = verified ]; then
             release_phase_manifest_expect "${phase_manifest_path}" offline_export_scope "${offline_scope}"
+            release_phase_manifest_expect "${phase_manifest_path}" \
+                offline_export_host_os_contract "${host_os_contract}"
+            release_phase_manifest_expect "${phase_manifest_path}" \
+                offline_export_host_os_id "${host_os_id}"
+            release_phase_manifest_expect "${phase_manifest_path}" \
+                offline_export_host_os_version_id "${host_os_version_id}"
             release_phase_manifest_expect "${phase_manifest_path}" offline_export_image_count "${expected_image_count}"
             release_phase_manifest_expect "${phase_manifest_path}" offline_export_release_oid "${release_commit}"
             release_phase_manifest_expect "${phase_manifest_path}" offline_export_config_revision "${config_revision}"
@@ -465,13 +484,16 @@ verifier_dir=
 mv "${bundle_temporary}" "${bundle_path}"
 bundle_sha256=$(release_sha256 "${bundle_path}")
 
-awk -F= '$1 !~ /^(git_bundle|git_bundle_sha256|host_doctor|checkout_bootstrap|host_capacity_profile|host_min_cpu|host_recommended_cpu|host_min_memory_gb|host_recommended_memory_gb|host_min_free_disk_gb|host_recommended_free_disk_gb|data_bundle|data_archive|data_archive_sha256|data_created_at|data_dump_sha256|gar_source_bundle|gar_source_archive|gar_source_archive_size|gar_source_archive_sha256|gar_source_manifest|gar_source_manifest_sha256|gar_source_version_id|gar_source_release_date|gar_source_url|gar_source_acquired_at)$/' \
+awk -F= '$1 !~ /^(git_bundle|git_bundle_sha256|host_doctor|checkout_bootstrap|host_os_contract|host_os_id|host_os_version_id|host_capacity_profile|host_min_cpu|host_recommended_cpu|host_min_memory_gb|host_recommended_memory_gb|host_min_free_disk_gb|host_recommended_free_disk_gb|data_bundle|data_archive|data_archive_sha256|data_created_at|data_dump_sha256|gar_source_bundle|gar_source_archive|gar_source_archive_size|gar_source_archive_sha256|gar_source_manifest|gar_source_manifest_sha256|gar_source_version_id|gar_source_release_date|gar_source_url|gar_source_acquired_at)$/' \
     "${manifest_path}" > "${manifest_temporary}"
 {
     printf 'git_bundle=%s\n' "${bundle_name}"
     printf 'git_bundle_sha256=%s\n' "${bundle_sha256}"
     printf '%s\n' 'host_doctor=HOST-CHECK.sh'
     printf '%s\n' 'checkout_bootstrap=BOOTSTRAP.sh'
+    printf 'host_os_contract=%s\n' "${host_os_contract}"
+    printf 'host_os_id=%s\n' "${host_os_id}"
+    printf 'host_os_version_id=%s\n' "${host_os_version_id}"
     printf '%s\n' 'host_capacity_profile=postgres-prod'
     printf 'host_min_cpu=%s\n' "${host_min_cpu}"
     printf 'host_recommended_cpu=%s\n' "${host_recommended_cpu}"
@@ -592,6 +614,9 @@ release_phase_manifest_update "${phase_manifest_path}" \
     release_config_revision "${config_revision}" \
     offline_export_state verified \
     offline_export_scope "${offline_scope}" \
+    offline_export_host_os_contract "${host_os_contract}" \
+    offline_export_host_os_id "${host_os_id}" \
+    offline_export_host_os_version_id "${host_os_version_id}" \
     offline_export_image_count "${expected_image_count}" \
     offline_export_release_oid "${release_commit}" \
     offline_export_config_revision "${config_revision}" \
@@ -615,6 +640,7 @@ release_phase_manifest_update "${phase_manifest_path}" \
 
 echo "Offline release archive created: ${outer_path}"
 echo "Offline scope: ${offline_scope} (${expected_image_count} images)"
+echo "Host OS contract: ${host_os_contract} (${host_os_id}/${host_os_version_id})"
 echo "GAR source bundle: ${requested_gar_source_bundle}"
 echo "Offline filesystem free bytes before assembly: ${available_outer_bytes}"
 echo "SHA-256: ${outer_sha256}"

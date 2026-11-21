@@ -79,8 +79,9 @@ artifact могут быть включены независимо. `new-host-op
 Offline media не является образом ОС и не устанавливает Docker. Linux host,
 deployment user, Docker Engine/Compose и storage provisioned заранее;
 поставляемый в archive `HOST-CHECK.sh` до установки сверяет эти prerequisites,
-локальный Docker context, platform, scope и наличие выбранного backup/GAR
-data-path без изменения target. После установки `BOOTSTRAP.sh` атомарно создаёт
+exact `ID`/`VERSION_ID` утверждённой ОС для new-host scope, локальный Docker
+context, platform, scope и наличие выбранного backup/GAR data-path без
+изменения target. После установки `BOOTSTRAP.sh` атомарно создаёт
 detached checkout exact tag и его verified artifact directory.
 Для носителей с ограничением размера файла `make release-media` создаёт chunks
 до `2 000 000 000` bytes, а versioned `ASSEMBLE.sh` потоково проверяет и

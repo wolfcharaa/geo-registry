@@ -371,6 +371,16 @@ make data-backup-preflight
 make data-backup
 ```
 
+Перед любым `new-host-*` offline archive зафиксируйте exact утверждённую ОС
+target. Значения должны быть взяты из его `/etc/os-release`, а не из producer:
+
+```shell
+export APPROVED_HOST_OS_ID='<ID from approved target /etc/os-release>'
+export APPROVED_HOST_OS_VERSION_ID='<VERSION_ID from approved target /etc/os-release>'
+export RELEASE_HOST_OS_ID="${APPROVED_HOST_OS_ID}"
+export RELEASE_HOST_OS_VERSION_ID="${APPROVED_HOST_OS_VERSION_ID}"
+```
+
 Для физического переноса уже наполненного core project соберите backup-data
 `new-host-core` offline archive:
 

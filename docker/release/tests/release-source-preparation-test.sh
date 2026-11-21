@@ -350,6 +350,19 @@ printf '%s\n' '<OBJECT OBJECTID="1" />' > "${gar_source_directory}/AS_TEST.XML"
 )
 rm "${gar_source_directory}/AS_TEST.XML"
 gar_source_sha256=$(sha256sum "${gar_source_directory}/gar-full.zip" | awk '{print $1}')
+if missing_os_output=$(
+    RELEASE_PROJECT_ROOT="${prepared_root}" \
+    RELEASE_ENV_FILE="${prepared_root}/docker/compose/prod/release.env" \
+    RELEASE_COMPOSE_FILE="${prepared_root}/docker/compose/prod/compose.yaml" \
+    RELEASE_OFFLINE_SCOPE=new-host-opensearch \
+        "${project_root}/docker/release/build-offline-archive.sh" 2>&1
+); then
+    echo 'Release source preparation test failed: new-host media accepted no OS identity.' >&2
+    exit 1
+fi
+printf '%s\n' "${missing_os_output}" \
+    | grep -Fq 'host OS ID must start with a lowercase letter or digit'
+
 PATH="${fake_bin}:${PATH}" \
 FAKE_DOCKER_STATE="${state_file}" \
 FAKE_DOCKER_LOG="${docker_log}" \
@@ -361,6 +374,8 @@ RELEASE_COMPOSE_FILE="${prepared_root}/docker/compose/prod/compose.yaml" \
 RELEASE_ARTIFACT_DIR="${artifact_dir}" \
 OFFLINE_ARCHIVE_PATH="${offline_archive}" \
 RELEASE_OFFLINE_SCOPE=new-host-opensearch \
+RELEASE_HOST_OS_ID=test-linux \
+RELEASE_HOST_OS_VERSION_ID=2026.1 \
 RELEASE_INCLUDE_GAR_SOURCE=1 \
 RELEASE_GAR_SOURCE_ARCHIVE="${gar_source_directory}/gar-full.zip" \
 RELEASE_GAR_SOURCE_SHA256="${gar_source_sha256}" \
@@ -385,6 +400,11 @@ grep -Fq 'checkout_bootstrap=BOOTSTRAP.sh' \
     "${artifact_dir}/source-manifest.txt"
 grep -Fq 'host_capacity_profile=postgres-prod' \
     "${artifact_dir}/source-manifest.txt"
+grep -Fq 'host_os_contract=exact-os-release' \
+    "${artifact_dir}/source-manifest.txt"
+grep -Fq 'host_os_id=test-linux' "${artifact_dir}/source-manifest.txt"
+grep -Fq 'host_os_version_id=2026.1' \
+    "${artifact_dir}/source-manifest.txt"
 grep -Fq 'host_min_cpu=8' "${artifact_dir}/source-manifest.txt"
 grep -Fq 'host_min_memory_gb=32' "${artifact_dir}/source-manifest.txt"
 grep -Fq 'host_min_free_disk_gb=192' "${artifact_dir}/source-manifest.txt"
@@ -393,6 +413,8 @@ grep -Fq "gar_source_archive_sha256=${gar_source_sha256}" \
     "${artifact_dir}/source-manifest.txt"
 grep -Fq 'offline_export_state=verified' "${artifact_dir}/phase-manifest.txt"
 grep -Fq 'offline_export_scope=new-host-opensearch' "${artifact_dir}/phase-manifest.txt"
+grep -Fq 'offline_export_host_os_id=test-linux' \
+    "${artifact_dir}/phase-manifest.txt"
 grep -Fq 'offline_export_gar_source_bundle=gar-full-xml' \
     "${artifact_dir}/phase-manifest.txt"
 grep -Fq 'offline_export_gar_source_version_id=123' \

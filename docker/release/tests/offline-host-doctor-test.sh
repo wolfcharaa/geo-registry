@@ -24,6 +24,18 @@ case "$(uname -m)" in
         exit 0
         ;;
 esac
+test_host_os_id=$(awk -F= '$1 == "ID" {
+    value = substr($0, index($0, "=") + 1)
+    gsub(/^"|"$/, "", value)
+    print value
+}' /etc/os-release)
+test_host_os_version_id=$(awk -F= '$1 == "VERSION_ID" {
+    value = substr($0, index($0, "=") + 1)
+    gsub(/^"|"$/, "", value)
+    print value
+}' /etc/os-release)
+[ -n "${test_host_os_id}" ]
+[ -n "${test_host_os_version_id}" ]
 
 cat > "${fake_bin}/docker" <<'EOF'
 #!/bin/sh
@@ -59,6 +71,9 @@ image_count=3
 archive_size=1
 host_doctor=HOST-CHECK.sh
 checkout_bootstrap=BOOTSTRAP.sh
+host_os_contract=exact-os-release
+host_os_id=${test_host_os_id}
+host_os_version_id=${test_host_os_version_id}
 host_capacity_profile=postgres-prod
 host_min_cpu=1
 host_recommended_cpu=2
@@ -78,6 +93,7 @@ printf '%s  %s\n' "${archive_sha256}" "${archive_name}" \
     > "${archive_path}.sha256"
 
 run_doctor() {
+    selected_archive=${TEST_ARCHIVE_PATH:-${archive_path}}
     PATH="${fake_bin}:${PATH}" \
     FAKE_DOCKER_LOG="${docker_log}" \
     FAKE_DOCKER_PLATFORM="${test_platform}" \
@@ -86,8 +102,8 @@ run_doctor() {
     FAKE_DOCKER_MEMORY_BYTES="${TEST_DOCKER_MEMORY_BYTES:-68719476736}" \
     FAKE_COMPOSE_VERSION="${TEST_COMPOSE_VERSION:-2.24.4}" \
     FAKE_DOCKER_CONTEXT="${TEST_DOCKER_CONTEXT:-production}" \
-    OFFLINE_ARCHIVE_PATH="${archive_path}" \
-    OFFLINE_CHECKSUM_PATH="${archive_path}.sha256" \
+    OFFLINE_ARCHIVE_PATH="${selected_archive}" \
+    OFFLINE_CHECKSUM_PATH="${selected_archive}.sha256" \
     OFFLINE_EXPECTED_SCOPE="${TEST_EXPECTED_SCOPE:-new-host-opensearch}" \
     OFFLINE_DELIVERY_INTENT="${TEST_DELIVERY_INTENT:-new-host-restore-and-fresh}" \
     OFFLINE_DOCKER_RESERVE_GB=0 \
@@ -106,7 +122,53 @@ printf '%s\n' "${ready_output}" | grep -Fq 'nominatim_bundle=excluded'
 printf '%s\n' "${ready_output}" | grep -Fq 'core_artifact_network_requirement=none'
 printf '%s\n' "${ready_output}" | grep -Fq 'host_min_cpu=1'
 printf '%s\n' "${ready_output}" | grep -Fq 'host_min_memory_gb=1'
+printf '%s\n' "${ready_output}" \
+    | grep -Fq 'release_host_os_contract=exact-os-release'
+printf '%s\n' "${ready_output}" \
+    | grep -Fq "host_os_id=${test_host_os_id}"
+printf '%s\n' "${ready_output}" \
+    | grep -Fq "host_os_version_id=${test_host_os_version_id}"
 printf '%s\n' "${ready_output}" | grep -Fq 'external_mutations=none'
+
+app_update_stage="${temporary_root}/app-update-stage"
+mkdir -p "${app_update_stage}"
+sed \
+    -e 's/^offline_scope=.*/offline_scope=app-update/' \
+    -e 's/^image_count=.*/image_count=1/' \
+    -e 's/^host_os_contract=.*/host_os_contract=preprovisioned/' \
+    -e 's/^host_os_id=.*/host_os_id=none/' \
+    -e 's/^host_os_version_id=.*/host_os_version_id=none/' \
+    -e 's/^data_bundle=.*/data_bundle=none/' \
+    -e 's/^gar_source_bundle=.*/gar_source_bundle=none/' \
+    "${stage_directory}/source-manifest.txt" \
+    > "${app_update_stage}/source-manifest.txt"
+app_update_archive="${temporary_root}/release-geo-registry-v9.9.9-app-update-test.tar"
+tar -cf "${app_update_archive}" -C "${app_update_stage}" source-manifest.txt
+app_update_sha256=$(sha256sum "${app_update_archive}" | awk '{print $1}')
+printf '%s  %s\n' "${app_update_sha256}" "$(basename "${app_update_archive}")" \
+    > "${app_update_archive}.sha256"
+app_update_output=$(TEST_ARCHIVE_PATH="${app_update_archive}" \
+    TEST_EXPECTED_SCOPE=app-update TEST_DELIVERY_INTENT=update run_doctor)
+printf '%s\n' "${app_update_output}" | grep -Fq 'status=ready'
+printf '%s\n' "${app_update_output}" \
+    | grep -Fq 'release_host_os_contract=preprovisioned'
+
+os_mismatch_stage="${temporary_root}/os-mismatch-stage"
+mkdir -p "${os_mismatch_stage}"
+sed 's/^host_os_id=.*/host_os_id=wrong-os-id/' \
+    "${stage_directory}/source-manifest.txt" \
+    > "${os_mismatch_stage}/source-manifest.txt"
+os_mismatch_archive="${temporary_root}/release-geo-registry-v9.9.9-new-host-opensearch-os-mismatch.tar"
+tar -cf "${os_mismatch_archive}" -C "${os_mismatch_stage}" source-manifest.txt
+os_mismatch_sha256=$(sha256sum "${os_mismatch_archive}" | awk '{print $1}')
+printf '%s  %s\n' "${os_mismatch_sha256}" "$(basename "${os_mismatch_archive}")" \
+    > "${os_mismatch_archive}.sha256"
+if os_mismatch_output=$(TEST_ARCHIVE_PATH="${os_mismatch_archive}" \
+    run_doctor 2>&1); then
+    echo 'Offline host doctor test failed: wrong target OS ID was accepted.' >&2
+    exit 1
+fi
+printf '%s\n' "${os_mismatch_output}" | grep -Fq 'host-os-id-mismatch'
 
 if scope_output=$(TEST_EXPECTED_SCOPE=new-host-core run_doctor 2>&1); then
     echo 'Offline host doctor test failed: wrong media scope was accepted.' >&2

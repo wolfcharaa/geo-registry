@@ -201,6 +201,24 @@ if [ -n "${host_doctor}" ] && [ -z "${checkout_bootstrap}" ]; then
     release_fail 'offline host doctor media must include checkout bootstrap capability'
 fi
 if [ -n "${host_doctor}" ]; then
+    host_os_contract=$(release_manifest_value host_os_contract \
+        "${manifest_temporary}" || true)
+    host_os_id=$(release_manifest_value host_os_id "${manifest_temporary}" || true)
+    host_os_version_id=$(release_manifest_value host_os_version_id \
+        "${manifest_temporary}" || true)
+    case "${offline_scope}:${host_os_contract}" in
+        app-update:preprovisioned)
+            [ "${host_os_id}:${host_os_version_id}" = none:none ] \
+                || release_fail 'preprovisioned host OS contract must not claim an exact os-release'
+            ;;
+        new-host-core:exact-os-release|new-host-opensearch:exact-os-release)
+            release_validate_host_os_id "${host_os_id}"
+            release_validate_host_os_version_id "${host_os_version_id}"
+            ;;
+        *)
+            release_fail 'offline scope has an invalid host OS contract'
+            ;;
+    esac
     [ "$(release_manifest_value host_capacity_profile "${manifest_temporary}" || true)" = \
         postgres-prod ] \
         || release_fail 'offline host doctor requires postgres-prod capacity profile'

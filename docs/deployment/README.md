@@ -43,8 +43,9 @@ image уже доступен target.
 
 Offline archive не устанавливает Linux, Docker/Compose и host packages. Эти
 prerequisites provisioned заранее; versioned `HOST-CHECK.sh` проверяет их,
-локальный Docker context, platform, media scope и выбранный data intent до
-установки или `docker load`. После установки versioned `BOOTSTRAP.sh` атомарно
+exact `ID`/`VERSION_ID` утверждённой ОС для new-host media, локальный Docker
+context, platform, media scope и выбранный data intent до установки или
+`docker load`. После установки versioned `BOOTSTRAP.sh` атомарно
 создаёт exact-tag checkout и связывает с ним проверенный image payload без
 обязательной второй физической копии на одном filesystem.
 

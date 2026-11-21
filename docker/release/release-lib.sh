@@ -350,6 +350,30 @@ release_validate_platform() {
     esac
 }
 
+release_validate_host_os_id() {
+    case "$1" in
+        [a-z0-9]* ) ;;
+        *) release_fail "host OS ID must start with a lowercase letter or digit" ;;
+    esac
+    case "$1" in
+        *[!a-z0-9._-]*)
+            release_fail "host OS ID must use os-release safe lowercase characters"
+            ;;
+    esac
+}
+
+release_validate_host_os_version_id() {
+    case "$1" in
+        [0-9A-Za-z]* ) ;;
+        *) release_fail "host OS VERSION_ID must start with a letter or digit" ;;
+    esac
+    case "$1" in
+        *[!0-9A-Za-z._+-]*)
+            release_fail "host OS VERSION_ID must use os-release safe characters"
+            ;;
+    esac
+}
+
 release_validate_prefix() {
     case "$1" in
         ''|*' '*|*@*|*/) release_fail "DOCKER_IMAGE_PREFIX must be a full registry namespace prefix without a tag or trailing slash" ;;

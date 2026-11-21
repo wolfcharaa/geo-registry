@@ -36,8 +36,11 @@ core: registry, Git remote и официальный GAR endpoint на target н
 в transport включён выбранный data-path. Это не установочный образ операционной
 системы. До переноса на target уже должны быть установлены Linux, Docker Engine,
 Docker Compose `2.24.4+`, Git, Make и системные утилиты, перечисленные
-`HOST-CHECK.sh`. Archive также не создаёт deployment user, Docker context,
-filesystem/RAID, firewall, secrets или signer trust anchor.
+`HOST-CHECK.sh`. Для new-host scope release manifest также связывается с exact
+`ID` и `VERSION_ID` из утверждённого target `/etc/os-release`; произвольный
+«совместимый Linux» не считается той же платформой. Archive не устанавливает
+эту ОС, не создаёт deployment user, Docker context, filesystem/RAID, firewall,
+secrets или signer trust anchor.
 
 Полная offline-доставка core имеет один из трёх явных intents:
 
@@ -133,7 +136,11 @@ OpenSearch image. `source-manifest.txt` связывает release commit, ис�
 image, source references двух locked MessageBus packages, platform, frozen
 tag, config revision, registry digest, local image ID/config digest, размер и
 SHA-256 Docker archive, offline scope и достигнутый assurance level. Для каждого
-image фиксируются role, reference, digest, ID и platform. После `docker load`
+image фиксируются role, reference, digest, ID и platform. Для new-host media
+поля `host_os_contract=exact-os-release`, `host_os_id` и
+`host_os_version_id` фиксируют утверждённую host platform; для `app-update`
+остаётся `host_os_contract=preprovisioned`, потому что ОС уже является частью
+существующего managed target. После `docker load`
 tooling требует совпадения всего image set с manifest. Git bundle
 содержит application release branch и annotated tag. Библиотеки уже находятся
 в `vendor` внутри image; для сборки нового image нужен application repository
@@ -217,7 +224,18 @@ make release-offline \
   DOCKER_PLATFORM=linux/amd64
 ```
 
-Для нового изолированного core host:
+Для new-host media сначала задайте exact утверждённую ОС target:
+
+```shell
+export APPROVED_HOST_OS_ID='<ID from approved target /etc/os-release>'
+export APPROVED_HOST_OS_VERSION_ID='<VERSION_ID from approved target /etc/os-release>'
+export RELEASE_HOST_OS_ID="${APPROVED_HOST_OS_ID}"
+export RELEASE_HOST_OS_VERSION_ID="${APPROVED_HOST_OS_VERSION_ID}"
+```
+
+Оба значения берутся из target inventory и должны точно совпадать с его
+`/etc/os-release`; значения producer host не подставляются автоматически. Для
+нового изолированного core host:
 
 ```shell
 make release-offline \
@@ -498,6 +516,9 @@ DEPLOY_EXPECTED_DOCKER_CONTEXT=production \
 тот же gate доступен как `make offline-host-doctor` с теми же переменными.
 Поля `host_min_*` и `host_recommended_*` берутся из release manifest, а не из
 документации ветки, поэтому требования остаются связаны с переносимым tag.
+Поля `host_os_id` и `host_os_version_id` сравниваются с фактическим
+`/etc/os-release`; mismatch останавливает bootstrap до установки и Docker
+mutation. Эта проверка фиксирует target, но ещё не поставляет OS/Docker packages.
 
 Создайте один writable install root. Сначала выполните полный dry-run: он
 проверяет flat member list, manifest identity, внутренние размеры/checksums,

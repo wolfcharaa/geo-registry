@@ -48,6 +48,9 @@ git_bundle=${bundle_name}
 git_bundle_sha256=${bundle_sha256}
 host_doctor=HOST-CHECK.sh
 checkout_bootstrap=BOOTSTRAP.sh
+host_os_contract=preprovisioned
+host_os_id=none
+host_os_version_id=none
 host_capacity_profile=postgres-prod
 host_min_cpu=8
 host_recommended_cpu=16
@@ -122,7 +125,7 @@ for legacy_member in "${bundle_name}" source-linux-amd64.tar \
     release-state-lib.sh RELEASE.md DEPLOY.md; do
     cp "${stage_directory}/${legacy_member}" "${legacy_stage}/${legacy_member}"
 done
-grep -Ev '^(host_(doctor|capacity_profile|min_cpu|recommended_cpu|min_memory_gb|recommended_memory_gb|min_free_disk_gb|recommended_free_disk_gb)|checkout_bootstrap)=' \
+grep -Ev '^(host_(doctor|os_contract|os_id|os_version_id|capacity_profile|min_cpu|recommended_cpu|min_memory_gb|recommended_memory_gb|min_free_disk_gb|recommended_free_disk_gb)|checkout_bootstrap)=' \
     "${stage_directory}/source-manifest.txt" \
     > "${legacy_stage}/source-manifest.txt"
 legacy_archive="${legacy_root}/${archive_name}"

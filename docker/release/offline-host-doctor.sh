@@ -82,6 +82,28 @@ version_at_least() {
     }'
 }
 
+os_release_value() {
+    os_release_key=$1
+    os_release_file=$2
+    awk -F= -v key="${os_release_key}" '
+        BEGIN { single_quote = sprintf("%c", 39) }
+        $1 == key {
+            value = substr($0, index($0, "=") + 1)
+            first = substr(value, 1, 1)
+            last = substr(value, length(value), 1)
+            if (length(value) >= 2 \
+                && ((first == "\"" && last == "\"") \
+                    || (first == single_quote && last == single_quote))) {
+                value = substr(value, 2, length(value) - 2)
+            }
+            print value
+            found = 1
+            exit
+        }
+        END { if (!found) exit 1 }
+    ' "${os_release_file}"
+}
+
 archive_path=${OFFLINE_ARCHIVE_PATH:-}
 checksum_path=${OFFLINE_CHECKSUM_PATH:-${archive_path}.sha256}
 expected_scope=${OFFLINE_EXPECTED_SCOPE:-}
@@ -156,6 +178,22 @@ checkout_bootstrap=$(release_manifest_value checkout_bootstrap \
     "${manifest_path}" || true)
 [ "${checkout_bootstrap}" = BOOTSTRAP.sh ] \
     || add_blocker checkout-bootstrap-capability-missing
+host_os_contract=$(release_manifest_value host_os_contract \
+    "${manifest_path}" || true)
+release_host_os_id=$(release_manifest_value host_os_id "${manifest_path}" || true)
+release_host_os_version_id=$(release_manifest_value host_os_version_id \
+    "${manifest_path}" || true)
+case "${offline_scope}:${host_os_contract}" in
+    app-update:preprovisioned)
+        [ "${release_host_os_id}:${release_host_os_version_id}" = none:none ] \
+            || add_blocker host-os-contract-invalid
+        ;;
+    new-host-core:exact-os-release|new-host-opensearch:exact-os-release)
+        release_validate_host_os_id "${release_host_os_id}"
+        release_validate_host_os_version_id "${release_host_os_version_id}"
+        ;;
+    *) add_blocker host-os-contract-invalid ;;
+esac
 host_capacity_profile=$(release_manifest_value host_capacity_profile \
     "${manifest_path}" || true)
 [ "${host_capacity_profile}" = postgres-prod ] \
@@ -240,6 +278,55 @@ esac
 
 host_os=$(uname -s 2>/dev/null || true)
 [ "${host_os}" = Linux ] || add_blocker host-os-unsupported
+host_os_release_path=unavailable
+host_os_id=unavailable
+host_os_version_id=unavailable
+if [ -r /etc/os-release ]; then
+    host_os_release_path=/etc/os-release
+elif [ -r /usr/lib/os-release ]; then
+    host_os_release_path=/usr/lib/os-release
+fi
+if [ "${host_os_release_path}" = unavailable ]; then
+    if [ "${host_os_contract}" = exact-os-release ]; then
+        add_blocker host-os-release-unavailable
+    fi
+else
+    host_os_id=$(os_release_value ID "${host_os_release_path}" || true)
+    host_os_version_id=$(os_release_value VERSION_ID \
+        "${host_os_release_path}" || true)
+    case "${host_os_id}" in
+        '')
+            host_os_id=unavailable
+            if [ "${host_os_contract}" = exact-os-release ]; then
+                add_blocker host-os-id-unavailable
+            fi
+            ;;
+        *)
+            if [ "${host_os_contract}" = exact-os-release ]; then
+                release_validate_host_os_id "${host_os_id}"
+            fi
+            ;;
+    esac
+    case "${host_os_version_id}" in
+        '')
+            host_os_version_id=unavailable
+            if [ "${host_os_contract}" = exact-os-release ]; then
+                add_blocker host-os-version-id-unavailable
+            fi
+            ;;
+        *)
+            if [ "${host_os_contract}" = exact-os-release ]; then
+                release_validate_host_os_version_id "${host_os_version_id}"
+            fi
+            ;;
+    esac
+fi
+if [ "${host_os_contract}" = exact-os-release ]; then
+    [ "${host_os_id}" = "${release_host_os_id}" ] \
+        || add_blocker host-os-id-mismatch
+    [ "${host_os_version_id}" = "${release_host_os_version_id}" ] \
+        || add_blocker host-os-version-id-mismatch
+fi
 
 current_context=$(docker context show 2>/dev/null || true)
 if [ -z "${current_context}" ]; then
@@ -371,6 +458,12 @@ field opensearch_index 'rebuild-from-postgresql'
 field nominatim_bundle excluded
 field core_artifact_network_requirement "${artifact_network_requirement}"
 field host_os "${host_os:-unavailable}"
+field host_os_release_path "${host_os_release_path}"
+field host_os_id "${host_os_id}"
+field host_os_version_id "${host_os_version_id}"
+field release_host_os_contract "${host_os_contract:-unavailable}"
+field release_host_os_id "${release_host_os_id:-unavailable}"
+field release_host_os_version_id "${release_host_os_version_id:-unavailable}"
 field host_platform "${host_platform}"
 field release_platform "${platform}"
 field expected_docker_context "${expected_context:-unset}"
