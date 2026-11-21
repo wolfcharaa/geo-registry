@@ -58,7 +58,8 @@ GAR full XML ZIP с version/date/URL, acquisition time, size и SHA-256 и пу�
 | H7 | Shell runtime и строгий state contract | `Completed in main` |
 | H8 | Read-only offline host/media readiness | `Completed in main` |
 | H9 | Chunked removable-media transport и atomic assembly | `Completed in main` |
-| H10 | Exact host OS binding для new-host media | `Completed in working tree` |
+| H10 | Exact host OS binding для new-host media | `Completed in main` |
+| H11 | Линейный offline new-host operator path | `Completed in working tree` |
 
 ## H1 — Manifest И Registry Publication
 
@@ -418,6 +419,24 @@ support matrix и не offline installer Docker. Следующий platform sli
 внешнего решения о поддерживаемых OS pair, точных Docker/Compose package
 versions, repository snapshot/signing keys и update/rollback policy; без этих
 входов tooling намеренно только блокирует неверный target.
+
+## H11 — Линейный Offline New-host Path
+
+- [x] Связать producer, removable media, target verification, atomic install и
+  exact-tag checkout одним task-oriented runbook.
+- [x] Разделить restore и fresh import как взаимоисключающие data paths.
+- [x] Убрать из first-install маршрута low-level shadow restore и прямой
+  `change-release`.
+- [x] Зафиксировать `data-restore` для готового backup и `deploy-start` как
+  единственного владельца первой полной активации и smoke.
+- [x] Добавить отдельный OpenSearch gate только после готового PostgreSQL и
+  `address_search`.
+
+H11 устраняет прежний конфликт: transport runbook предлагал recovery-oriented
+shadow commands и application-only switch, тогда как production new-host
+orchestration уже владеет managed restore и полным activation gate. Новый
+[offline new-host runbook](../deployment/offline-new-host.md) задаёт порядок,
+а подробные formats/failure semantics остаются в профильных reference docs.
 
 ## Общий Completion Gate
 

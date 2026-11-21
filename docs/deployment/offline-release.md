@@ -681,24 +681,27 @@ reference/ID/platform и не делают registry pull. При `app-update` с
 explicit connected pull. В `new-host-opensearch` после готового
 `address_search` выполните `make data-opensearch`: production wrapper использует
 `--pull never`, поэтому непроверенный registry fallback невозможен.
-Фактическое переключение:
+На новом host не запускайте `make change-release` напрямую. Этот низкоуровневый
+target пересоздаёт только application processes и используется complete
+deployment orchestration после data gates. Первой активацией владеет
+`make deploy-start`: он проверяет port, physical PostgreSQL state, exact image,
+migration history, GAR integrity/parity, затем вызывает application switch и
+bounded HTTP smoke.
+
+Для нового контура с PostgreSQL backup используйте линейный production restore,
+а не low-level shadow-rehearsal commands:
 
 ```shell
-make change-release
+make data-restore \
+  DEPLOY_RESTORE_FLAGS='--backup-dir=/srv/backups/geo-registry/application-postgres-v1.0.0'
+make data-restore-status
 ```
 
-Оно проверяет MessageBus registry в одноразовом container и пересоздаёт только
-`app`, `worker-address`, `worker-runtime` с `--no-build --pull never`. Data
-services и их volumes не затрагиваются. Migrations/import/rebuild не запускаются
-неявно и должны быть выполнены в согласованном release window до switch.
-
-Для нового контура с PostgreSQL backup порядок данных такой:
-
-1. `make restore-data-preflight` для отсутствующей shadow-БД;
-2. `make restore-data-shadow` с точным `RESTORE_CONFIRM`;
-3. `gar:integrity --regions=50,77 --deep --only-failed` на восстановленной БД;
-4. `opensearch:reindex`, затем `opensearch:status` и search smoke;
-5. только после этих gates — переключение DSN/application runtime.
+Restore создаёт только отсутствующую managed database, проверяет manifest,
+dump SHA-256/TOC и PostgreSQL major. Существующая database является stop
+condition; повторный restore поверх неё запрещён. Если media scope включает
+OpenSearch и он нужен в runtime, после готового PostgreSQL выполните
+`make data-opensearch`. Первую активацию завершает `make deploy-start`.
 
 Для source-data path вместо restore выполните:
 
@@ -715,8 +718,8 @@ make data-address-rebuild
 отсутствующий local archive является ошибкой. Extraction публикуется как
 `/data/gar/full` только после checksum, ZIP и member-path checks. После
 integrity/exact gates при необходимости запустите `make data-opensearch`,
-создайте первый verified PostgreSQL backup и только затем активируйте runtime.
-Fresh import и restore не смешиваются.
+создайте первый verified PostgreSQL backup и только затем выполните
+`make deploy-start`. Fresh import и restore не смешиваются.
 
 Точные copy-paste команды, включая требования к target PostgreSQL, DSN,
 одноразовые application containers, OpenSearch rebuild и финальный smoke,

@@ -131,6 +131,7 @@ release-check: guard-user shell-check ## Run shell quality and release contract 
 	test -f docs/deployment/README.md
 	test -f docs/deployment/network-access.md
 	test -f docs/deployment/nominatim-lifecycle.md
+	test -f docs/deployment/offline-new-host.md
 	test -f docs/deployment/release-deploy.md
 	test -f docs/deployment/troubleshooting.md
 	test -f docs/README.md

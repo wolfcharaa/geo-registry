@@ -21,6 +21,7 @@ tag; последний подготовленный tag для первого �
 | Запустить development без адресов | [Первый запуск](docs/guides/getting-started.md) | schema применена, health checks отвечают |
 | Наполнить PostgreSQL из официальных источников | [Жизненный цикл данных](docs/guides/data-lifecycle.md) | GAR `50/77` и `address_search` прошли integrity/parity |
 | Поднять development из готового backup | [Development bootstrap](docs/guides/development-data-bootstrap.md) | backup восстановлен, OpenSearch перестроен |
+| Развернуть новый production host без сети | [Offline new-host](docs/deployment/offline-new-host.md) | exact images и выбранные данные проверены, `deploy-start` и smoke прошли |
 | Выпустить, перенести или развернуть production release | [Карта deployment-сценариев](docs/deployment/README.md) | выбран один connected/offline путь с явными data и recovery gates |
 | Подключить production reverse geocode | [Nominatim lifecycle](docs/deployment/nominatim-lifecycle.md) | отдельный image/PBF или backup path прошёл status, smoke и rollback gates |
 | Подключить HTTP-клиент | [OpenAPI](docs/api/openapi.yaml) | запросы search/suggest/find/reverse соответствуют контракту |

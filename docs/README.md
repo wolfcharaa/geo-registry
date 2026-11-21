@@ -18,6 +18,7 @@
 | PostgreSQL наполнен GAR `50/77`, `address_search` готов | [Жизненный цикл данных](guides/data-lifecycle.md) | backup, OpenSearch или HTTP smoke |
 | Development поднят из готового PostgreSQL backup | [Development bootstrap](guides/development-data-bootstrap.md) | OpenSearch status и API checks |
 | Выбран production/offline сценарий | [Deployment index](deployment/README.md) | один линейный runbook |
+| Новый production host полностью развёрнут с offline media | [Offline new-host](deployment/offline-new-host.md) | exact images и выбранные данные проверены, `deploy-start` и smoke прошли |
 | HTTP consumer знает точный контракт | [OpenAPI](api/openapi.yaml) | [Postman collection](api/postman/geo-registry.postman_collection.json) |
 | Legacy contour переведён на текущую модель | [Migration from legacy](migration/from-legacy.md) | deployment runbook |
 
@@ -79,6 +80,8 @@ database и OpenSearch index не переносятся. Точная матр�
   [Backup/restore](deployment/data-backup-restore.md);
 - offline release и перенос на носителе —
   [Offline release](deployment/offline-release.md);
+- полный новый сервер из offline media —
+  [Offline new-host](deployment/offline-new-host.md);
 - optional production reverse geocoder —
   [Nominatim lifecycle](deployment/nominatim-lifecycle.md);
 - симптомы и безопасный следующий шаг —
